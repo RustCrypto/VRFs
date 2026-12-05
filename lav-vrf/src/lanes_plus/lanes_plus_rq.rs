@@ -14,9 +14,9 @@ pub struct LANES_PLUS_Rq_CRT {
     pub poly_q0: [int32_t; 32],
     pub poly_p: [int64_t; 32],
 }
-static mut lanes_plus_q0: uint64_t = 61 as uint64_t;
-static mut lanes_plus_p: uint64_t = 2281701377 as uint64_t;
-static mut lanes_plus_q: uint64_t = 0;
+static lanes_plus_q0: uint64_t = 61 as uint64_t;
+static lanes_plus_p: uint64_t = 2281701377 as uint64_t;
+static lanes_plus_q: uint64_t = lanes_plus_q0 * lanes_plus_p;
 #[inline]
 unsafe extern "C" fn con_sub(x: uint64_t, q: uint64_t) -> uint64_t {
     return x
@@ -1063,11 +1063,3 @@ pub unsafe extern "C" fn lanes_plus_r_add(
         i = i.wrapping_add(1);
     }
 }
-unsafe extern "C" fn run_static_initializers() {
-    lanes_plus_q = lanes_plus_q0.wrapping_mul(lanes_plus_p);
-}
-#[used]
-#[cfg_attr(target_os = "linux", unsafe(link_section = ".init_array"))]
-#[cfg_attr(target_os = "windows", unsafe(link_section = ".CRT$XIB"))]
-#[cfg_attr(target_os = "macos", unsafe(link_section = "__DATA,__mod_init_func"))]
-static INIT_ARRAY: [unsafe extern "C" fn(); 1] = [run_static_initializers];

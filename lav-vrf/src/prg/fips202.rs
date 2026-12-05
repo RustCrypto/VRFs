@@ -28,7 +28,7 @@ unsafe extern "C" fn store64(mut x: *mut uint8_t, mut u: uint64_t) {
         i = i.wrapping_add(1);
     }
 }
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub static mut KeccakF_RoundConstants: [uint64_t; 24] = [
     0x1 as ::core::ffi::c_ulonglong as uint64_t,
     0x8082 as ::core::ffi::c_ulonglong as uint64_t,
@@ -569,12 +569,12 @@ unsafe extern "C" fn keccak_squeezeblocks(
         nblocks = nblocks.wrapping_sub(1 as size_t);
     }
 }
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn shake128_init(mut state: *mut keccak_state) {
     keccak_init(&raw mut (*state).s as *mut uint64_t);
     (*state).pos = 0 as ::core::ffi::c_uint;
 }
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn shake128_absorb(
     mut state: *mut keccak_state,
     mut in_0: *const uint8_t,
@@ -588,7 +588,7 @@ pub unsafe extern "C" fn shake128_absorb(
         inlen,
     );
 }
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn shake128_finalize(mut state: *mut keccak_state) {
     keccak_finalize(
         &raw mut (*state).s as *mut uint64_t,
@@ -598,7 +598,7 @@ pub unsafe extern "C" fn shake128_finalize(mut state: *mut keccak_state) {
     );
     (*state).pos = 168 as ::core::ffi::c_uint;
 }
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn shake128_squeeze(
     mut out: *mut uint8_t,
     mut outlen: size_t,
@@ -612,7 +612,7 @@ pub unsafe extern "C" fn shake128_squeeze(
         168 as ::core::ffi::c_uint,
     );
 }
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn shake128_absorb_once(
     mut state: *mut keccak_state,
     mut in_0: *const uint8_t,
@@ -627,7 +627,7 @@ pub unsafe extern "C" fn shake128_absorb_once(
     );
     (*state).pos = 168 as ::core::ffi::c_uint;
 }
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn shake128_squeezeblocks(
     mut out: *mut uint8_t,
     mut nblocks: size_t,
@@ -640,12 +640,12 @@ pub unsafe extern "C" fn shake128_squeezeblocks(
         168 as ::core::ffi::c_uint,
     );
 }
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn shake256_init(mut state: *mut keccak_state) {
     keccak_init(&raw mut (*state).s as *mut uint64_t);
     (*state).pos = 0 as ::core::ffi::c_uint;
 }
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn shake256_absorb(
     mut state: *mut keccak_state,
     mut in_0: *const uint8_t,
@@ -659,7 +659,7 @@ pub unsafe extern "C" fn shake256_absorb(
         inlen,
     );
 }
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn shake256_finalize(mut state: *mut keccak_state) {
     keccak_finalize(
         &raw mut (*state).s as *mut uint64_t,
@@ -669,7 +669,7 @@ pub unsafe extern "C" fn shake256_finalize(mut state: *mut keccak_state) {
     );
     (*state).pos = 136 as ::core::ffi::c_uint;
 }
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn shake256_squeeze(
     mut out: *mut uint8_t,
     mut outlen: size_t,
@@ -683,7 +683,7 @@ pub unsafe extern "C" fn shake256_squeeze(
         136 as ::core::ffi::c_uint,
     );
 }
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn shake256_absorb_once(
     mut state: *mut keccak_state,
     mut in_0: *const uint8_t,
@@ -698,7 +698,7 @@ pub unsafe extern "C" fn shake256_absorb_once(
     );
     (*state).pos = 136 as ::core::ffi::c_uint;
 }
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn shake256_squeezeblocks(
     mut out: *mut uint8_t,
     mut nblocks: size_t,
@@ -711,7 +711,7 @@ pub unsafe extern "C" fn shake256_squeezeblocks(
         136 as ::core::ffi::c_uint,
     );
 }
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn shake128(
     mut out: *mut uint8_t,
     mut outlen: size_t,
@@ -727,7 +727,7 @@ pub unsafe extern "C" fn shake128(
     out = out.offset(nblocks.wrapping_mul(168 as size_t) as isize);
     shake128_squeeze(out, outlen, &raw mut state);
 }
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn shake256(
     mut out: *mut uint8_t,
     mut outlen: size_t,
@@ -743,7 +743,7 @@ pub unsafe extern "C" fn shake256(
     out = out.offset(nblocks.wrapping_mul(136 as size_t) as isize);
     shake256_squeeze(out, outlen, &raw mut state);
 }
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sha3_256(
     mut h: *mut uint8_t,
     mut in_0: *const uint8_t,
@@ -768,7 +768,7 @@ pub unsafe extern "C" fn sha3_256(
         i = i.wrapping_add(1);
     }
 }
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sha3_512(
     mut h: *mut uint8_t,
     mut in_0: *const uint8_t,

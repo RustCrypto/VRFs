@@ -112,7 +112,7 @@ unsafe extern "C" fn aesni_encrypt4(
     _mm_storeu_si128(out.offset(32 as ::core::ffi::c_int as isize) as *mut __m128i, f2);
     _mm_storeu_si128(out.offset(48 as ::core::ffi::c_int as isize) as *mut __m128i, f3);
 }
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn aes256ctr_init(
     mut state: *mut aes256ctr_ctx,
     mut key: *const uint8_t,
@@ -504,7 +504,7 @@ pub unsafe extern "C" fn aes256ctr_init(
     idx = idx + 1;
     (*state).rkeys[fresh14 as usize] = temp0;
 }
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn aes256ctr_squeezeblocks(
     mut out: *mut uint8_t,
     mut nblocks: size_t,
