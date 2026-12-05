@@ -33,9 +33,9 @@ This initial release is an experimental [C2Rust] translation of
 [Raymond K. Zhao's C implementation][reference]. It exposes the original
 pointer-based API through `unsafe` Rust functions.
 
-The [known-answer tests][kats] check key generation, evaluation, and verification
-against the C implementation on 32-bit and 64-bit x86 CPUs with AES, SSSE3,
-AVX2, and FMA. On AArch64 the tests currently cover only the shared arithmetic.
+The [known-answer tests][kats] check key generation and proof verification
+against the C implementation on 32-bit x86, x86-64, and AArch64. Evaluation
+uses an x86 Gaussian sampler and requires AVX2 and FMA.
 
 ## Minimum Supported Rust Version
 

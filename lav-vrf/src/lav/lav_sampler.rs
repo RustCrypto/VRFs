@@ -1,18 +1,7 @@
 use shake::{ExtendableOutput, Shake256};
 
-#[cfg(target_arch = "aarch64")]
-pub use ::core::arch::aarch64::int64x2_t as __m128i;
-#[cfg(target_arch = "x86")]
-pub use ::core::arch::x86::__m128i;
-#[cfg(target_arch = "x86_64")]
-pub use ::core::arch::x86_64::__m128i;
-unsafe extern "C" {
-    fn aes256ctr_squeezeblocks(
-        out: *mut uint8_t,
-        nblocks: size_t,
-        state: *mut aes256ctr_ctx,
-    );
-}
+pub use crate::prg::aes256ctr::Aes256Ctr as aes256ctr_ctx;
+
 pub type size_t = usize;
 pub type int8_t = i8;
 pub type uint8_t = u8;
@@ -20,12 +9,6 @@ pub type uint16_t = u16;
 pub type int32_t = i32;
 pub type int64_t = i64;
 pub type uint64_t = u64;
-#[derive(Copy, Clone)]
-#[repr(C)]
-pub struct aes256ctr_ctx {
-    pub rkeys: [__m128i; 16],
-    pub n: __m128i,
-}
 #[derive(Copy, Clone)]
 #[repr(C)]
 pub struct LANES_PLUS_Rq {
@@ -101,7 +84,7 @@ unsafe extern "C" fn lav_sampler_zzq0(
     let mut x: uint8_t = 0;
     loop {
         if !ctx.is_null() && *buf_rem < 1 as size_t {
-            aes256ctr_squeezeblocks(buf, 1 as size_t, ctx);
+            unsafe { (*ctx).fill(core::slice::from_raw_parts_mut(buf, 64)) };
             *buf_rem = 64 as size_t;
             *buf_head = buf;
         }
@@ -128,7 +111,7 @@ unsafe extern "C" fn lav_sampler_zzp(
     let mut x: uint64_t = 0;
     loop {
         if !ctx.is_null() && *buf_rem < 5 as size_t {
-            aes256ctr_squeezeblocks(buf, 1 as size_t, ctx);
+            unsafe { (*ctx).fill(core::slice::from_raw_parts_mut(buf, 64)) };
             *buf_rem = 64 as size_t;
             *buf_head = buf;
         }
@@ -194,7 +177,7 @@ unsafe extern "C" fn lav_sampler_ternary(
     let mut x: uint8_t = 0;
     loop {
         if *buf_rem < 1 as size_t {
-            aes256ctr_squeezeblocks(buf, 1 as size_t, ctx);
+            unsafe { (*ctx).fill(core::slice::from_raw_parts_mut(buf, 64)) };
             *buf_rem = 64 as size_t;
             *buf_head = buf;
         }

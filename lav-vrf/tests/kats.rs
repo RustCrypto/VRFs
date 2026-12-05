@@ -1,14 +1,12 @@
 //! Known-answer tests for the translated Rust implementation. See data/README.md.
-#![cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 
 use lav_vrf::{
     lav::lav::{
-        LANES_PLUS_Rq, LAV_PK, LAV_PP, LAV_SK, LAV_VRF, aes256ctr_ctx, lav_eval, lav_keygen,
-        lav_paramgen, lav_verify,
+        LANES_PLUS_Rq, LAV_PK, LAV_PP, LAV_SK, LAV_VRF, lav_keygen, lav_paramgen, lav_verify,
     },
-    prg::aes256ctr::aes256ctr_init,
+    prg::aes256ctr::Aes256Ctr,
 };
-use std::{collections::BTreeMap, ffi::c_void, fmt::Debug, mem, slice, str::FromStr};
+use std::{collections::BTreeMap, fmt::Debug, mem, str::FromStr};
 
 const LAV_L: usize = 40;
 const GAMMA_LEN: usize = 2 * 32;
@@ -61,15 +59,9 @@ impl Kat {
             .collect()
     }
 
-    fn rng(&self, name: &str) -> aes256ctr_ctx {
+    fn rng(&self, name: &str) -> Aes256Ctr {
         let seed: [u8; 32] = self.bytes(name).try_into().unwrap();
-        // aes256ctr_init leaves the spare round-key slot untouched.
-        let mut ctx = unsafe { mem::zeroed() };
-        unsafe { aes256ctr_init(&mut ctx, seed.as_ptr(), 0) };
-        aes256ctr_ctx {
-            rkeys: ctx.rkeys,
-            n: ctx.n,
-        }
+        Aes256Ctr::new(&seed, 0)
     }
 
     fn parameters(&self) -> Box<LAV_PP> {
@@ -81,6 +73,13 @@ impl Kat {
             lav_paramgen(&mut *pp, &mut self.rng("param_seed"));
             pp
         }
+    }
+
+    fn keypair(&self, pp: &LAV_PP) -> (LAV_PK, LAV_SK) {
+        let mut pk = unsafe { mem::zeroed() };
+        let mut sk = unsafe { mem::zeroed() };
+        unsafe { lav_keygen(&mut pk, &mut sk, pp, &mut self.rng("key_seed")) };
+        (pk, sk)
     }
 
     // Use the same field order and lengths to check generated coefficients and load verifier inputs.
@@ -139,38 +138,59 @@ impl Kat {
     }
 }
 
-struct Generated(LAV_VRF);
+#[test]
+fn aes256ctr_reference_stream() {
+    let key = core::array::from_fn(|i| i as u8);
+    let nonce = 0x0123_4567_89ab_cdef;
+    let mut whole = [0xa5; 65 * 64];
+    Aes256Ctr::new(&key, nonce).fill(&mut whole);
 
-impl Drop for Generated {
-    fn drop(&mut self) {
-        unsafe extern "C" {
-            fn free(ptr: *mut c_void);
-        }
-        // lav_eval allocates these two buffers with malloc.
-        unsafe {
-            free(self.0.sigma.pi.z.cast());
-            free(self.0.sigma.pi.lanes_proof.gamma.cast());
-        }
+    // AES blocks 0, 255 and 256 from the C reference's aes256ctr_squeezeblocks.
+    for (counter, expected) in [
+        (0, 0x99cb4b61_876d0a5f_b7f8969a_516ada4d_u128),
+        (255, 0x8fc000f9_daec4327_e4135cea_bdca3615),
+        (256, 0x738aa7f4_757e14e3_1a0b7383_03c89eb0),
+    ] {
+        assert_eq!(whole[16 * counter..][..16], expected.to_be_bytes());
     }
+
+    let mut split = [0x5a; 65 * 64];
+    let mut rng = Aes256Ctr::new(&key, nonce);
+    for block in split.chunks_exact_mut(64) {
+        rng.fill(block);
+        rng.fill(&mut []);
+    }
+    assert_eq!(split, whole);
 }
 
+#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 #[test]
-fn keygen_and_evaluate() {
+fn evaluate() {
+    use lav_vrf::lav::lav::lav_eval;
+    use std::{ffi::c_void, slice};
+
+    struct Generated(LAV_VRF);
+    impl Drop for Generated {
+        fn drop(&mut self) {
+            unsafe extern "C" {
+                fn free(ptr: *mut c_void);
+            }
+            // lav_eval allocates these two buffers with malloc.
+            unsafe {
+                free(self.0.sigma.pi.z.cast());
+                free(self.0.sigma.pi.lanes_proof.gamma.cast());
+            }
+        }
+    }
+
     assert!(
-        is_x86_feature_detected!("aes")
-            && is_x86_feature_detected!("ssse3")
-            && is_x86_feature_detected!("avx2")
-            && is_x86_feature_detected!("fma"),
-        "LaV evaluation requires AES, SSSE3, AVX2 and FMA"
+        is_x86_feature_detected!("avx2") && is_x86_feature_detected!("fma"),
+        "LaV evaluation requires AVX2 and FMA"
     );
     for kat in vectors(Mode::Compare) {
         let pp = kat.parameters();
         let msg = kat.bytes("msg");
-        let mut pk: LAV_PK = unsafe { mem::zeroed() };
-        let mut sk: LAV_SK = unsafe { mem::zeroed() };
-        unsafe { lav_keygen(&mut pk, &mut sk, &*pp, &mut kat.rng("key_seed")) };
-        kat.public_key(&mut pk);
-        kat.coefficients("sk.s", sk.s.iter_mut().flat_map(|p| &mut p.poly));
+        let (pk, sk) = kat.keypair(&pp);
 
         let mut out = Generated(unsafe { mem::zeroed() });
         unsafe {
@@ -191,11 +211,16 @@ fn keygen_and_evaluate() {
 }
 
 #[test]
+fn keygen() {
+    for kat in vectors(Mode::Compare) {
+        let (mut pk, mut sk) = kat.keypair(&kat.parameters());
+        kat.public_key(&mut pk);
+        kat.coefficients("sk.s", sk.s.iter_mut().flat_map(|p| &mut p.poly));
+    }
+}
+
+#[test]
 fn verify_reference_proofs() {
-    assert!(
-        is_x86_feature_detected!("aes") && is_x86_feature_detected!("ssse3"),
-        "LaV parameter generation requires AES and SSSE3"
-    );
     for kat in vectors(Mode::Load) {
         let pp = kat.parameters();
         let mut pk: LAV_PK = unsafe { mem::zeroed() };

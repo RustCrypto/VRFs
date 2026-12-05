@@ -1,28 +1,11 @@
-#[cfg(target_arch = "aarch64")]
-pub use ::core::arch::aarch64::int64x2_t as __m128i;
-#[cfg(target_arch = "x86")]
-pub use ::core::arch::x86::__m128i;
-#[cfg(target_arch = "x86_64")]
-pub use ::core::arch::x86_64::__m128i;
-unsafe extern "C" {
-    fn aes256ctr_squeezeblocks(
-        out: *mut uint8_t,
-        nblocks: size_t,
-        state: *mut aes256ctr_ctx,
-    );
-}
+pub use crate::prg::aes256ctr::Aes256Ctr as aes256ctr_ctx;
+
 pub type size_t = usize;
 pub type uint8_t = u8;
 pub type int16_t = i16;
 pub type uint32_t = u32;
 pub type int64_t = i64;
 pub type uint64_t = u64;
-#[derive(Copy, Clone)]
-#[repr(C)]
-pub struct aes256ctr_ctx {
-    pub rkeys: [__m128i; 16],
-    pub n: __m128i,
-}
 #[derive(Copy, Clone)]
 #[repr(C)]
 pub struct LANES_Rqhat {
@@ -100,7 +83,7 @@ unsafe extern "C" fn lanes_sampler_zzqhat(
     let mut x: uint32_t = 0;
     loop {
         if *buf_rem < 4 as size_t {
-            aes256ctr_squeezeblocks(buf, 1 as size_t, ctx);
+            unsafe { (*ctx).fill(core::slice::from_raw_parts_mut(buf, 64)) };
             *buf_rem = 64 as size_t;
             *buf_head = buf;
         }
@@ -180,7 +163,7 @@ pub unsafe extern "C" fn lanes_sampler_c(
         (*out).poly[i as usize] = 0 as int16_t;
         i = i.wrapping_add(1);
     }
-    aes256ctr_squeezeblocks(&raw mut r as *mut uint8_t, 1 as size_t, ctx);
+    unsafe { (*ctx).fill(&mut r) };
     rr = load_48(&raw mut r as *mut uint8_t);
     rem = (64 as ::core::ffi::c_int - 6 as ::core::ffi::c_int) as size_t;
     r_head = (&raw mut r as *mut uint8_t).offset(6 as ::core::ffi::c_int as isize);
@@ -192,11 +175,7 @@ pub unsafe extern "C" fn lanes_sampler_c(
         while j < 32 as size_t {
             loop {
                 if rem < 1 as size_t {
-                    aes256ctr_squeezeblocks(
-                        &raw mut r as *mut uint8_t,
-                        1 as size_t,
-                        ctx,
-                    );
+                    unsafe { (*ctx).fill(&mut r) };
                     rem = 64 as size_t;
                     r_head = &raw mut r as *mut uint8_t;
                 }

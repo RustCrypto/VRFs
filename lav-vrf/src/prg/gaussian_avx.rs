@@ -1,3 +1,5 @@
+use crate::prg::aes256ctr::Aes256Ctr as aes256ctr_ctx;
+
 #[cfg(target_arch = "x86")]
 pub use ::core::arch::x86::{
     __m128i, __m128d, __m256i, __m256d, _mm_add_epi64, _mm_storel_epi64, _mm_setzero_pd,
@@ -22,13 +24,6 @@ pub use ::core::arch::x86_64::{
     _mm256_setzero_si256, _mm256_loadu_si256, _mm256_storeu_si256, _mm256_setzero_pd,
     _mm_setzero_si128,
 };
-unsafe extern "C" {
-    fn aes256ctr_squeezeblocks(
-        out: *mut uint8_t,
-        nblocks: size_t,
-        state: *mut aes256ctr_ctx,
-    );
-}
 pub type size_t = usize;
 pub type uint8_t = u8;
 pub type int16_t = i16;
@@ -36,12 +31,6 @@ pub type uint16_t = u16;
 pub type uint32_t = u32;
 pub type int64_t = i64;
 pub type uint64_t = u64;
-#[derive(Copy, Clone)]
-#[repr(C)]
-pub struct aes256ctr_ctx {
-    pub rkeys: [__m128i; 16],
-    pub n: __m128i,
-}
 #[inline]
 unsafe extern "C" fn con_sub(x: uint64_t, q: uint64_t) -> uint64_t {
     return x
@@ -813,16 +802,7 @@ pub unsafe extern "C" fn gaussian_sampler_s1(
     while j < slen {
         loop {
             if i == 8 as uint32_t {
-                aes256ctr_squeezeblocks(
-                    &raw mut r as *mut uint8_t,
-                    ((2 as ::core::ffi::c_int
-                        * (4 as ::core::ffi::c_int * 16 as ::core::ffi::c_int
-                            + 4 as ::core::ffi::c_int * 9 as ::core::ffi::c_int)
-                        + 34 as ::core::ffi::c_int * 1 as ::core::ffi::c_int
-                        + 64 as ::core::ffi::c_int) / 64 as ::core::ffi::c_int)
-                        as size_t,
-                    ctx,
-                );
+                unsafe { (*ctx).fill(&mut r) };
                 uniform_sampler_s1(
                     (&raw mut r as *mut ::core::ffi::c_uchar)
                         .offset(
@@ -924,16 +904,7 @@ pub unsafe extern "C" fn gaussian_sampler_s2(
     while j < slen {
         loop {
             if i == 8 as uint32_t {
-                aes256ctr_squeezeblocks(
-                    &raw mut r as *mut uint8_t,
-                    ((2 as ::core::ffi::c_int
-                        * (4 as ::core::ffi::c_int * 16 as ::core::ffi::c_int
-                            + 4 as ::core::ffi::c_int * 9 as ::core::ffi::c_int)
-                        + 17 as ::core::ffi::c_int * 3 as ::core::ffi::c_int
-                        + 64 as ::core::ffi::c_int) / 64 as ::core::ffi::c_int)
-                        as size_t,
-                    ctx,
-                );
+                unsafe { (*ctx).fill(&mut r) };
                 uniform_sampler_s2(
                     (&raw mut r as *mut ::core::ffi::c_uchar)
                         .offset(
@@ -1035,16 +1006,7 @@ pub unsafe extern "C" fn gaussian_sampler_phieta_m(
     while j < slen {
         loop {
             if i == 8 as uint32_t {
-                aes256ctr_squeezeblocks(
-                    &raw mut r as *mut uint8_t,
-                    ((2 as ::core::ffi::c_int
-                        * (4 as ::core::ffi::c_int * 16 as ::core::ffi::c_int
-                            + 4 as ::core::ffi::c_int * 9 as ::core::ffi::c_int)
-                        + 15 as ::core::ffi::c_int * 5 as ::core::ffi::c_int
-                        + 64 as ::core::ffi::c_int) / 64 as ::core::ffi::c_int)
-                        as size_t,
-                    ctx,
-                );
+                unsafe { (*ctx).fill(&mut r) };
                 uniform_sampler_phieta_m(
                     (&raw mut r as *mut ::core::ffi::c_uchar)
                         .offset(
@@ -1146,16 +1108,7 @@ pub unsafe extern "C" fn gaussian_sampler_phieta(
     while j < slen {
         loop {
             if i == 8 as uint32_t {
-                aes256ctr_squeezeblocks(
-                    &raw mut r as *mut uint8_t,
-                    ((2 as ::core::ffi::c_int
-                        * (4 as ::core::ffi::c_int * 16 as ::core::ffi::c_int
-                            + 4 as ::core::ffi::c_int * 9 as ::core::ffi::c_int)
-                        + 15 as ::core::ffi::c_int * 5 as ::core::ffi::c_int
-                        + 64 as ::core::ffi::c_int) / 64 as ::core::ffi::c_int)
-                        as size_t,
-                    ctx,
-                );
+                unsafe { (*ctx).fill(&mut r) };
                 uniform_sampler_phieta(
                     (&raw mut r as *mut ::core::ffi::c_uchar)
                         .offset(
@@ -1394,12 +1347,7 @@ unsafe extern "C" fn rej(
     mut ctx: *mut aes256ctr_ctx,
 ) -> uint64_t {
     let mut r: [::core::ffi::c_uchar; 64] = [0; 64];
-    aes256ctr_squeezeblocks(
-        &raw mut r as *mut uint8_t,
-        ((8 as ::core::ffi::c_int + 64 as ::core::ffi::c_int - 1 as ::core::ffi::c_int)
-            / 64 as ::core::ffi::c_int) as size_t,
-        ctx,
-    );
+    unsafe { (*ctx).fill(&mut r) };
     return rej_bernoulli_sampler(x, &raw mut r as *mut ::core::ffi::c_uchar, v_k_2_inv);
 }
 #[unsafe(no_mangle)]

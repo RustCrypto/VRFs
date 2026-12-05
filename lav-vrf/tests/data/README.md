@@ -21,8 +21,12 @@ message. Each case includes a valid proof and the verification results after
 appending a zero byte to the message or flipping the low bit of the first
 VRF output coefficient.
 
-The full KATs run on 32-bit and 64-bit x86 with AES, SSSE3, AVX2 and FMA.
-On AArch64 the crate currently supports the shared CRT arithmetic test.
+The key generation and verification KATs run on x86, x86-64, and AArch64.
+The evaluation KAT checks the generated proof on x86 and x86-64 with AVX2 and FMA.
+
+The separate AES-CTR test uses blocks 0, 255, and 256 from the reference
+`aes256ctr_squeezeblocks` stream with key bytes `00` through `1f` and
+nonce `0x0123456789abcdef`. Each LaV squeeze block holds four AES blocks.
 
 ```sh
 cargo test -p lav-vrf
