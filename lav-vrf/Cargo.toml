@@ -15,3 +15,6 @@ readme = "README.md"
 license = "(Apache-2.0 OR MIT) AND 0BSD"
 keywords = ["crypto", "lattice", "post-quantum", "randomness", "vrf"]
 categories = ["algorithms", "cryptography"]
+
+[dependencies]
+shake = { version = "0.1", default-features = false }

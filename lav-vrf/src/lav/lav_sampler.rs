@@ -1,3 +1,5 @@
+use shake::{ExtendableOutput, Shake256};
+
 #[cfg(target_arch = "aarch64")]
 pub use ::core::arch::aarch64::int64x2_t as __m128i;
 #[cfg(target_arch = "x86")]
@@ -10,7 +12,6 @@ unsafe extern "C" {
         nblocks: size_t,
         state: *mut aes256ctr_ctx,
     );
-    fn shake256(out: *mut uint8_t, outlen: size_t, in_0: *const uint8_t, inlen: size_t);
 }
 pub type size_t = usize;
 pub type int8_t = i8;
@@ -245,9 +246,14 @@ pub unsafe extern "C" fn lav_sampler_g_crt(
     let mut i: size_t = 0;
     let mut j: size_t = 0;
     let mut r: [uint8_t; 8107] = [0; 8107];
-    let mut r_head: *mut uint8_t = &raw mut r as *mut uint8_t;
     let mut rem: size_t = 8107 as size_t;
-    shake256(&raw mut r as *mut uint8_t, 8107 as size_t, m as *const uint8_t, mlen);
+    let msg = if mlen == 0 {
+        &[]
+    } else {
+        unsafe { core::slice::from_raw_parts(m, mlen) }
+    };
+    Shake256::digest_xof(msg, &mut r);
+    let mut r_head = r.as_mut_ptr();
     i = 0 as size_t;
     while i < 40 as size_t {
         j = 0 as size_t;
