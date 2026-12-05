@@ -216,8 +216,7 @@ unsafe extern "C" fn norm_check(
     return ret;
 }
 static mut lav_k: size_t = 26 as size_t;
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn lav_paramgen(mut pp: *mut LAV_PP, mut ctx: *mut aes256ctr_ctx) {
+pub unsafe fn lav_paramgen(mut pp: *mut LAV_PP, mut ctx: *mut aes256ctr_ctx) {
     let mut i: size_t = 0;
     r_gen(&raw mut (*pp).pp_prime, ctx);
     i = 0 as size_t;
@@ -231,8 +230,7 @@ pub unsafe extern "C" fn lav_paramgen(mut pp: *mut LAV_PP, mut ctx: *mut aes256c
         i = i.wrapping_add(1);
     }
 }
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn lav_keygen(
+pub unsafe fn lav_keygen(
     mut pk: *mut LAV_PK,
     mut sk: *mut LAV_SK,
     mut pp: *const LAV_PP,
@@ -413,8 +411,7 @@ unsafe extern "C" fn compute_w2(
     }
 }
 static mut w2_hat_bound: uint64_t = 33523200 as uint64_t;
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn lav_eval(
+pub unsafe fn lav_eval(
     mut out: *mut LAV_VRF,
     mut pp: *const LAV_PP,
     mut pk: *const LAV_PK,
@@ -560,8 +557,7 @@ unsafe extern "C" fn ver_callback(
         i = i.wrapping_add(1);
     }
 }
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn lav_verify(
+pub unsafe fn lav_verify(
     mut pp: *const LAV_PP,
     mut pk: *const LAV_PK,
     mut m: *const ::core::ffi::c_uchar,
