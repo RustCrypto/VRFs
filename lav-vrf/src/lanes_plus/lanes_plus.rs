@@ -1,3 +1,5 @@
+use shake::{ExtendableOutput, Shake256};
+
 #[cfg(target_arch = "aarch64")]
 pub use ::core::arch::aarch64::int64x2_t as __m128i;
 #[cfg(target_arch = "x86")]
@@ -77,7 +79,6 @@ unsafe extern "C" {
         a: *const LANES_PLUS_Rq,
         b: *const LANES_PLUS_Rq,
     );
-    fn shake256(out: *mut uint8_t, outlen: size_t, in_0: *const uint8_t, inlen: size_t);
     fn gaussian_sampler_phieta_m(
         sample: *mut int64_t,
         slen: uint32_t,
@@ -535,7 +536,8 @@ unsafe extern "C" fn hash(
                 "non-null function pointer",
             )(rho as *mut ::core::ffi::c_void, rho_in);
     }
-    shake256(&raw mut hash_out as *mut uint8_t, 32 as size_t, buf, buf_size);
+    let transcript = unsafe { core::slice::from_raw_parts(buf, buf_size) };
+    Shake256::digest_xof(transcript, &mut hash_out);
     i = 0 as size_t;
     while i < 32 as size_t {
         let mut x: int8_t = (hash_out[i as usize] as ::core::ffi::c_int
