@@ -1,11 +1,7 @@
 use shake::{ExtendableOutput, Shake256};
 
-#[cfg(target_arch = "aarch64")]
-pub use ::core::arch::aarch64::int64x2_t as __m128i;
-#[cfg(target_arch = "x86")]
-pub use ::core::arch::x86::__m128i;
-#[cfg(target_arch = "x86_64")]
-pub use ::core::arch::x86_64::__m128i;
+pub use crate::prg::aes256ctr::Aes256Ctr as aes256ctr_ctx;
+
 unsafe extern "C" {
     fn lanes_gen(out: *mut LANES_PP, ctx: *mut aes256ctr_ctx);
     fn lanes_com(
@@ -102,12 +98,6 @@ pub type int32_t = i32;
 pub type uint32_t = u32;
 pub type int64_t = i64;
 pub type uint64_t = u64;
-#[derive(Copy, Clone)]
-#[repr(C)]
-pub struct aes256ctr_ctx {
-    pub rkeys: [__m128i; 16],
-    pub n: __m128i,
-}
 #[derive(Copy, Clone)]
 #[repr(C)]
 pub struct LANES_Rqhat {

@@ -17,4 +17,6 @@ keywords = ["crypto", "lattice", "post-quantum", "randomness", "vrf"]
 categories = ["algorithms", "cryptography"]
 
 [dependencies]
+aes = "0.9"
+ctr = "0.10"
 shake = { version = "0.1", default-features = false }
