@@ -1,6 +1,17 @@
 [package]
 name = "lav-vrf"
-version = "0.0.0"
+version = "0.0.1"
+authors = ["RustCrypto Developers"]
 edition = "2024"
-
-[dependencies]
+rust-version = "1.85"
+description = """
+Pure Rust implementation of LaV, an experimental lattice-based
+verifiable random function (VRF)
+"""
+documentation = "https://docs.rs/lav-vrf"
+homepage = "https://github.com/RustCrypto/VRFs/tree/master/lav-vrf"
+repository = "https://github.com/RustCrypto/VRFs"
+readme = "README.md"
+license = "(Apache-2.0 OR MIT) AND 0BSD"
+keywords = ["crypto", "lattice", "post-quantum", "randomness", "vrf"]
+categories = ["algorithms", "cryptography"]
