@@ -47,11 +47,7 @@ pub struct R_PROOF {
     pub t: LANES_PLUS_COM_PUB,
     pub pi: LANES_PLUS_PROOF,
 }
-#[inline]
-#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
-fn ct_neq(x: uint64_t, y: uint64_t) -> uint64_t {
-    return x.wrapping_sub(y) | y.wrapping_sub(x);
-}
+
 pub fn r_gen(pp: &mut R_PP, ctx: &mut aes256ctr_ctx) {
     lanes_plus_gen(pp, ctx);
 }
@@ -425,6 +421,15 @@ const Q0_DECOMP: &[[i8; 4]; LANES_PLUS_Q0 as usize] = &[
     ],
 ];
 const GADGET: [i64; 4] = [1, 3, 9, 17];
+
+#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+fn decompose_q0(coeff: i64) -> [i64; 4] {
+    use ctutils::CtLookup;
+
+    // The coefficient depends on the secret key. Scan every row and return zeros on a miss.
+    Q0_DECOMP.ct_lookup(coeff).unwrap_or_default().map(i64::from)
+}
+
 fn set_lanes_plus_ulp(
     b_crt: &mut LANES_PLUS_Rq_CRT,
     t_crt: &mut LANES_PLUS_Rq_CRT,
@@ -463,16 +468,12 @@ pub fn r_prove(
         poly_q0: [0; 32],
         poly_p: [0; 32],
     };
-    let mut b: [int64_t; 128] = [0; 128];
     let mut G: [[int64_t; 128]; 32] = [[0; 128]; 32];
     let mut neg_I_crt: LANES_PLUS_Rq_CRT = LANES_PLUS_Rq_CRT {
         poly_q0: [0; 32],
         poly_p: [0; 32],
     };
     let mut I_d: [[int64_t; 32]; 32] = [[0; 32]; 32];
-    let mut i: size_t = 0;
-    let mut j: size_t = 0;
-    let mut k: size_t = 0;
     assert_eq!(s.len(), ulp.B_crt.len());
     assert!(!s.is_empty());
     let mut s_crt = vec![LANES_PLUS_Rq_CRT::default(); s.len()];
@@ -484,37 +485,10 @@ pub fn r_prove(
     set_lanes_plus_ulp(&mut neg_I_crt, &mut q0_v_crt, &mut I_d, &mut G, ulp.v);
     lanes_plus_rq_crt_sub_assign_nomodq(&mut e_crt, &q0_v_crt);
     lanes_plus_crt_to_rq(&mut e, &e_crt);
-    i = 0 as size_t;
-    while i < (32 as ::core::ffi::c_int * 4 as ::core::ffi::c_int) as size_t {
-        b[i as usize] = 0 as int64_t;
-        i = i.wrapping_add(1);
-    }
-    i = 0 as size_t;
-    while i < 32 as size_t {
-        k = 0 as size_t;
-        while (k as uint64_t) < LANES_PLUS_Q0 {
-            j = 0 as size_t;
-            while j < 4 as size_t {
-                b[(4 as size_t).wrapping_mul(i).wrapping_add(j) as usize] = (b[(4
-                    as size_t)
-                    .wrapping_mul(i)
-                    .wrapping_add(j) as usize] as uint64_t)
-                    .wrapping_add(
-                        (1 as uint64_t
-                            ^ ct_neq(e.poly[i as usize] as uint64_t, k as uint64_t)
-                                >> 63 as ::core::ffi::c_int)
-                            .wrapping_neg()
-                            & Q0_DECOMP[k as usize][j as usize] as uint64_t,
-                    ) as int64_t as int64_t;
-                j = j.wrapping_add(1);
-            }
-            k = k.wrapping_add(1);
-        }
-        e.poly[i as usize] = (e.poly[i as usize] as uint64_t)
-            .wrapping_sub(
-                LANES_PLUS_Q0.wrapping_sub(1 as uint64_t).wrapping_div(2 as uint64_t),
-            ) as int64_t as int64_t;
-        i = i.wrapping_add(1);
+    let mut b = [0; 128];
+    for (coeff, digits) in e.poly.iter_mut().zip(b.chunks_exact_mut(4)) {
+        digits.copy_from_slice(&decompose_q0(*coeff));
+        *coeff = coeff.wrapping_sub((LANES_PLUS_Q0 / 2) as i64);
     }
     let mut lanes_plus_com_sec: LANES_PLUS_COM_SEC = LANES_PLUS_COM_SEC {
         lanes_com_sec: LANES_COM_SEC {
@@ -566,4 +540,19 @@ pub fn r_ver(
         G2: &G,
     };
     lanes_plus_ver(pp, lanes_mp_ver, &lanes_plus_ulp, &in_0.t, &in_0.pi, rho)
+}
+
+#[cfg(all(test, any(target_arch = "x86", target_arch = "x86_64")))]
+mod tests {
+    use super::{Q0_DECOMP, decompose_q0};
+
+    #[test]
+    fn q0_decomposition_matches_reference_scan() {
+        for (i, row) in Q0_DECOMP.iter().enumerate() {
+            assert_eq!(decompose_q0(i as i64), row.map(i64::from));
+        }
+        for coeff in [i64::MIN, -1, Q0_DECOMP.len() as i64, 1 << 32, i64::MAX] {
+            assert_eq!(decompose_q0(coeff), [0; 4]);
+        }
+    }
 }
