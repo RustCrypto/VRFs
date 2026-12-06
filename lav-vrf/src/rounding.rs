@@ -9,6 +9,7 @@ use crate::{
 use crate::{
     lanes::lanes_mp::lanes_mp_prove,
     lanes_plus::{
+        LANES_PLUS_Q0,
         lanes_plus::{lanes_plus_com, lanes_plus_prove},
         lanes_plus_rq::{
             lanes_plus_crt_to_rq, lanes_plus_rq_crt_inner_product_nomodq,
@@ -48,16 +49,14 @@ pub struct R_PROOF {
 }
 #[inline]
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
-unsafe fn ct_neq(x: uint64_t, y: uint64_t) -> uint64_t {
+fn ct_neq(x: uint64_t, y: uint64_t) -> uint64_t {
     return x.wrapping_sub(y) | y.wrapping_sub(x);
 }
-#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
-static mut lanes_plus_q0: uint64_t = 61 as uint64_t;
 pub fn r_gen(pp: &mut R_PP, ctx: &mut aes256ctr_ctx) {
     lanes_plus_gen(pp, ctx);
 }
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
-static mut q0_decomp: [[int8_t; 4]; 61] = [
+const Q0_DECOMP: &[[i8; 4]; LANES_PLUS_Q0 as usize] = &[
     [
         -(1 as ::core::ffi::c_int) as int8_t,
         -(1 as ::core::ffi::c_int) as int8_t,
@@ -425,12 +424,7 @@ static mut q0_decomp: [[int8_t; 4]; 61] = [
         1 as ::core::ffi::c_int as int8_t,
     ],
 ];
-static g: [int8_t; 4] = [
-    1 as ::core::ffi::c_int as int8_t,
-    3 as ::core::ffi::c_int as int8_t,
-    9 as ::core::ffi::c_int as int8_t,
-    17 as ::core::ffi::c_int as int8_t,
-];
+const GADGET: [i64; 4] = [1, 3, 9, 17];
 fn set_lanes_plus_ulp(
     b_crt: &mut LANES_PLUS_Rq_CRT,
     t_crt: &mut LANES_PLUS_Rq_CRT,
@@ -442,12 +436,11 @@ fn set_lanes_plus_ulp(
     b_crt.poly_q0[0] = 60;
     b_crt.poly_p[0] = 773_725_730;
     lanes_plus_rounding_mulq0_to_crt(t_crt, v);
-    let gadget = g.map(i64::from);
     for i in 0..32 {
         g1[i].fill(0);
         g1[i][i] = 1;
         g2[i].fill(0);
-        g2[i][4 * i..4 * i + 4].copy_from_slice(&gadget);
+        g2[i][4 * i..4 * i + 4].copy_from_slice(&GADGET);
     }
 }
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
@@ -497,7 +490,7 @@ pub unsafe fn r_prove(
     i = 0 as size_t;
     while i < 32 as size_t {
         k = 0 as size_t;
-        while (k as uint64_t) < lanes_plus_q0 {
+        while (k as uint64_t) < LANES_PLUS_Q0 {
             j = 0 as size_t;
             while j < 4 as size_t {
                 b[(4 as size_t).wrapping_mul(i).wrapping_add(j) as usize] = (b[(4
@@ -509,7 +502,7 @@ pub unsafe fn r_prove(
                             ^ ct_neq(e.poly[i as usize] as uint64_t, k as uint64_t)
                                 >> 63 as ::core::ffi::c_int)
                             .wrapping_neg()
-                            & q0_decomp[k as usize][j as usize] as uint64_t,
+                            & Q0_DECOMP[k as usize][j as usize] as uint64_t,
                     ) as int64_t as int64_t;
                 j = j.wrapping_add(1);
             }
@@ -517,7 +510,7 @@ pub unsafe fn r_prove(
         }
         e.poly[i as usize] = (e.poly[i as usize] as uint64_t)
             .wrapping_sub(
-                lanes_plus_q0.wrapping_sub(1 as uint64_t).wrapping_div(2 as uint64_t),
+                LANES_PLUS_Q0.wrapping_sub(1 as uint64_t).wrapping_div(2 as uint64_t),
             ) as int64_t as int64_t;
         i = i.wrapping_add(1);
     }

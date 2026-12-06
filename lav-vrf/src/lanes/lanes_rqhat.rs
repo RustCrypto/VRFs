@@ -1,3 +1,5 @@
+use super::LANES_QHAT;
+
 pub type size_t = usize;
 pub type int16_t = i16;
 pub type int64_t = i64;
@@ -22,11 +24,9 @@ impl Default for LANES_Rqhat_16 {
         Self { poly: [0; 128] }
     }
 }
-static mut lanes_qhat: uint64_t = 67112897 as uint64_t;
-static mut lanes_subring_size: size_t = (128 as ::core::ffi::c_int
-    / 32 as ::core::ffi::c_int) as size_t;
+const SUBRING_SIZE: usize = 128 / 32;
 #[inline]
-unsafe fn con_sub(x: uint64_t, q: uint64_t) -> uint64_t {
+fn con_sub(x: uint64_t, q: uint64_t) -> uint64_t {
     return x
         .wrapping_sub(
             (1 as uint64_t ^ x.wrapping_sub(q) >> 63 as ::core::ffi::c_int)
@@ -34,11 +34,11 @@ unsafe fn con_sub(x: uint64_t, q: uint64_t) -> uint64_t {
         );
 }
 #[inline]
-unsafe fn con_add(x: uint64_t, q: uint64_t) -> uint64_t {
+fn con_add(x: uint64_t, q: uint64_t) -> uint64_t {
     return x.wrapping_add((x >> 63 as ::core::ffi::c_int).wrapping_neg() & q);
 }
 #[inline]
-unsafe fn lanes_plantard(
+fn lanes_plantard(
     a: uint64_t,
     b: uint64_t,
     r: uint64_t,
@@ -49,7 +49,7 @@ unsafe fn lanes_plantard(
         >> 32 as ::core::ffi::c_int;
 }
 #[inline]
-unsafe fn lanes_plantard_const(
+fn lanes_plantard_const(
     a: uint64_t,
     b: uint64_t,
     q: uint64_t,
@@ -57,23 +57,23 @@ unsafe fn lanes_plantard_const(
     return lanes_plantard(a, b, 1 as uint64_t, q);
 }
 #[inline]
-unsafe fn lanes_modqhat_plantard(a: uint64_t, b: uint64_t) -> uint64_t {
-    return lanes_plantard(a, b, 4458602998682878017 as uint64_t, lanes_qhat);
+fn lanes_modqhat_plantard(a: uint64_t, b: uint64_t) -> uint64_t {
+    return lanes_plantard(a, b, 4458602998682878017 as uint64_t, LANES_QHAT);
 }
 #[inline]
-unsafe fn lanes_modqhat_plantard_const(a: uint64_t, b: uint64_t) -> uint64_t {
-    return lanes_plantard_const(a, b, lanes_qhat);
+fn lanes_modqhat_plantard_const(a: uint64_t, b: uint64_t) -> uint64_t {
+    return lanes_plantard_const(a, b, LANES_QHAT);
 }
 #[inline]
-unsafe fn lanes_modqhat(a: uint64_t) -> uint64_t {
+fn lanes_modqhat(a: uint64_t) -> uint64_t {
     return lanes_modqhat_plantard_const(a, 274861388769 as uint64_t);
 }
 #[inline]
-unsafe fn lanes_modqhat_plantard_convert(a: uint64_t) -> uint64_t {
+fn lanes_modqhat_plantard_convert(a: uint64_t) -> uint64_t {
     return lanes_modqhat_plantard_const(a, 5855145954016288630 as uint64_t);
 }
-static mut l_inv: uint64_t = 1292252848315686915 as uint64_t;
-static mut zeta_rqhat: [uint64_t; 32] = [
+const L_INV: u64 = 1_292_252_848_315_686_915;
+const ZETA_RQHAT: &[u64; 32] = &[
     0 as ::core::ffi::c_int as uint64_t,
     15309534452918227473 as ::core::ffi::c_ulonglong,
     1441476195723759768 as ::core::ffi::c_ulonglong,
@@ -107,7 +107,7 @@ static mut zeta_rqhat: [uint64_t; 32] = [
     4859135961901600127 as ::core::ffi::c_ulonglong,
     241382721893879515 as ::core::ffi::c_ulonglong,
 ];
-static mut zeta_rqhat_inv: [uint64_t; 32] = [
+const ZETA_RQHAT_INV: &[u64; 32] = &[
     0 as ::core::ffi::c_int as uint64_t,
     16078040574103522320 as ::core::ffi::c_ulonglong,
     2973610747889260422 as ::core::ffi::c_ulonglong,
@@ -159,14 +159,14 @@ pub unsafe fn lanes_rqhat_ntt(mut a: *mut LANES_Rqhat) {
                 .wrapping_add(
                     (128 as ::core::ffi::c_int >> 1 as ::core::ffi::c_int) as size_t,
                 ) as usize] as uint64_t,
-            zeta_rqhat[1 as ::core::ffi::c_int as usize],
+            ZETA_RQHAT[1 as ::core::ffi::c_int as usize],
         );
-        (*a).poly[i as usize] = con_sub(u.wrapping_add(v), lanes_qhat) as int64_t;
+        (*a).poly[i as usize] = con_sub(u.wrapping_add(v), LANES_QHAT) as int64_t;
         (*a)
             .poly[i
             .wrapping_add(
                 (128 as ::core::ffi::c_int >> 1 as ::core::ffi::c_int) as size_t,
-            ) as usize] = con_add(u.wrapping_sub(v), lanes_qhat) as int64_t;
+            ) as usize] = con_add(u.wrapping_sub(v), LANES_QHAT) as int64_t;
         i = i.wrapping_add(1);
     }
     m = 2 as size_t;
@@ -181,13 +181,13 @@ pub unsafe fn lanes_rqhat_ntt(mut a: *mut LANES_Rqhat) {
                 u = (*a).poly[j as usize] as uint64_t;
                 v = lanes_modqhat_plantard_const(
                     (*a).poly[j.wrapping_add(t) as usize] as uint64_t,
-                    zeta_rqhat[m.wrapping_add(i) as usize],
+                    ZETA_RQHAT[m.wrapping_add(i) as usize],
                 );
-                (*a).poly[j as usize] = con_sub(u.wrapping_add(v), lanes_qhat)
+                (*a).poly[j as usize] = con_sub(u.wrapping_add(v), LANES_QHAT)
                     as int64_t;
                 (*a).poly[j.wrapping_add(t) as usize] = con_add(
                     u.wrapping_sub(v),
-                    lanes_qhat,
+                    LANES_QHAT,
                 ) as int64_t;
                 j = j.wrapping_add(1);
             }
@@ -197,7 +197,7 @@ pub unsafe fn lanes_rqhat_ntt(mut a: *mut LANES_Rqhat) {
     }
 }
 pub unsafe fn lanes_rqhat_intt(mut a: *mut LANES_Rqhat) {
-    let mut t: size_t = lanes_subring_size;
+    let mut t: size_t = SUBRING_SIZE;
     let mut m: size_t = 0;
     let mut i: size_t = 0;
     let mut j: size_t = 0;
@@ -217,11 +217,11 @@ pub unsafe fn lanes_rqhat_intt(mut a: *mut LANES_Rqhat) {
             while j < j_last {
                 u = (*a).poly[j as usize] as uint64_t;
                 v = (*a).poly[j.wrapping_add(t) as usize] as uint64_t;
-                (*a).poly[j as usize] = con_sub(u.wrapping_add(v), lanes_qhat)
+                (*a).poly[j as usize] = con_sub(u.wrapping_add(v), LANES_QHAT)
                     as int64_t;
                 (*a).poly[j.wrapping_add(t) as usize] = lanes_modqhat_plantard_const(
-                    con_add(u.wrapping_sub(v), lanes_qhat),
-                    zeta_rqhat_inv[h.wrapping_add(i) as usize],
+                    con_add(u.wrapping_sub(v), LANES_QHAT),
+                    ZETA_RQHAT_INV[h.wrapping_add(i) as usize],
                 ) as int64_t;
                 j = j.wrapping_add(1);
             }
@@ -240,16 +240,16 @@ pub unsafe fn lanes_rqhat_intt(mut a: *mut LANES_Rqhat) {
                 (128 as ::core::ffi::c_int >> 1 as ::core::ffi::c_int) as size_t,
             ) as usize] as uint64_t;
         (*a).poly[j as usize] = lanes_modqhat_plantard_const(
-            con_sub(u.wrapping_add(v), lanes_qhat),
-            l_inv,
+            con_sub(u.wrapping_add(v), LANES_QHAT),
+            L_INV,
         ) as int64_t;
         (*a)
             .poly[j
             .wrapping_add(
                 (128 as ::core::ffi::c_int >> 1 as ::core::ffi::c_int) as size_t,
             ) as usize] = lanes_modqhat_plantard_const(
-            con_add(u.wrapping_sub(v), lanes_qhat),
-            zeta_rqhat_inv[1 as ::core::ffi::c_int as usize],
+            con_add(u.wrapping_sub(v), LANES_QHAT),
+            ZETA_RQHAT_INV[1 as ::core::ffi::c_int as usize],
         ) as int64_t;
         j = j.wrapping_add(1);
     }
@@ -383,7 +383,7 @@ unsafe fn mul_4_minus(
                 *a.offset(0 as ::core::ffi::c_int as isize) as uint64_t,
                 *b.offset(0 as ::core::ffi::c_int as isize) as uint64_t,
             )
-            .wrapping_add(lanes_qhat)
+            .wrapping_add(LANES_QHAT)
             .wrapping_sub(
                 lanes_modqhat_plantard_const(
                     lanes_modqhat(
@@ -419,7 +419,7 @@ unsafe fn mul_4_minus(
                     *b.offset(0 as ::core::ffi::c_int as isize) as uint64_t,
                 ),
             )
-            .wrapping_add(lanes_qhat)
+            .wrapping_add(LANES_QHAT)
             .wrapping_sub(
                 lanes_modqhat_plantard_const(
                     lanes_modqhat(
@@ -455,7 +455,7 @@ unsafe fn mul_4_minus(
                     *b.offset(0 as ::core::ffi::c_int as isize) as uint64_t,
                 ),
             )
-            .wrapping_add(lanes_qhat)
+            .wrapping_add(LANES_QHAT)
             .wrapping_sub(
                 lanes_modqhat_plantard_const(
                     lanes_modqhat_plantard(
@@ -503,36 +503,36 @@ pub unsafe fn lanes_rqhat_mul(
         mul_4_plus(
             (&raw mut buf as *mut int64_t)
                 .offset(
-                    i.wrapping_mul(lanes_subring_size).wrapping_mul(2 as size_t) as isize,
+                    i.wrapping_mul(SUBRING_SIZE).wrapping_mul(2 as size_t) as isize,
                 ),
             (&raw const (*a).poly as *const int64_t)
                 .offset(
-                    i.wrapping_mul(lanes_subring_size).wrapping_mul(2 as size_t) as isize,
+                    i.wrapping_mul(SUBRING_SIZE).wrapping_mul(2 as size_t) as isize,
                 ),
             (&raw const (*b).poly as *const int64_t)
                 .offset(
-                    i.wrapping_mul(lanes_subring_size).wrapping_mul(2 as size_t) as isize,
+                    i.wrapping_mul(SUBRING_SIZE).wrapping_mul(2 as size_t) as isize,
                 ),
-            zeta_rqhat[((32 as ::core::ffi::c_int >> 1 as ::core::ffi::c_int) as size_t)
+            ZETA_RQHAT[((32 as ::core::ffi::c_int >> 1 as ::core::ffi::c_int) as size_t)
                 .wrapping_add(i) as usize],
         );
         mul_4_minus(
             (&raw mut buf as *mut int64_t)
                 .offset(
-                    i.wrapping_mul(lanes_subring_size).wrapping_mul(2 as size_t) as isize,
+                    i.wrapping_mul(SUBRING_SIZE).wrapping_mul(2 as size_t) as isize,
                 )
-                .offset(lanes_subring_size as isize),
+                .offset(SUBRING_SIZE as isize),
             (&raw const (*a).poly as *const int64_t)
                 .offset(
-                    i.wrapping_mul(lanes_subring_size).wrapping_mul(2 as size_t) as isize,
+                    i.wrapping_mul(SUBRING_SIZE).wrapping_mul(2 as size_t) as isize,
                 )
-                .offset(lanes_subring_size as isize),
+                .offset(SUBRING_SIZE as isize),
             (&raw const (*b).poly as *const int64_t)
                 .offset(
-                    i.wrapping_mul(lanes_subring_size).wrapping_mul(2 as size_t) as isize,
+                    i.wrapping_mul(SUBRING_SIZE).wrapping_mul(2 as size_t) as isize,
                 )
-                .offset(lanes_subring_size as isize),
-            zeta_rqhat[((32 as ::core::ffi::c_int >> 1 as ::core::ffi::c_int) as size_t)
+                .offset(SUBRING_SIZE as isize),
+            ZETA_RQHAT[((32 as ::core::ffi::c_int >> 1 as ::core::ffi::c_int) as size_t)
                 .wrapping_add(i) as usize],
         );
         i = i.wrapping_add(1);
@@ -565,7 +565,7 @@ pub unsafe fn lanes_rqhat_sub_nomodqhat(
     while i < 128 as size_t {
         (*out).poly[i as usize] = (((*a).poly[i as usize] - (*b).poly[i as usize])
             as uint64_t)
-            .wrapping_add(lanes_qhat) as int64_t;
+            .wrapping_add(LANES_QHAT) as int64_t;
         i = i.wrapping_add(1);
     }
 }

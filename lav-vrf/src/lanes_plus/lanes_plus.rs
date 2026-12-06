@@ -1,3 +1,5 @@
+use super::LANES_PLUS_Q0;
+
 use super::lanes_plus_rq::{
     lanes_plus_r_add, lanes_plus_r_mul, lanes_plus_rq_crt_add_assign_nomodq,
     lanes_plus_rq_crt_inner_product_nomodq, lanes_plus_rq_crt_mul, lanes_plus_rq_crt_sub_assign,
@@ -72,7 +74,6 @@ fn store_32(buf: &mut Vec<u8>, x: u32) {
 fn store_40(buf: &mut Vec<u8>, x: u64) {
     buf.extend_from_slice(&x.to_le_bytes()[..5]);
 }
-static lanes_plus_q0: uint64_t = 61 as uint64_t;
 #[inline]
 fn norm_check(z: &[LANES_PLUS_Rq], bound: uint64_t) -> uint64_t {
     let mut ret = 0;
@@ -299,8 +300,8 @@ fn set_ulp_prime(
     }
     u[..32].copy_from_slice(&f.poly);
 }
-static phieta_m_sigma_6: uint64_t = 6256029 as uint64_t;
-static phieta_sigma_6: uint64_t = 1318888 as uint64_t;
+const PHIETA_M_SIGMA_6: u64 = 6_256_029;
+const PHIETA_SIGMA_6: u64 = 1_318_888;
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 pub unsafe fn lanes_plus_prove(
     out: &mut LANES_PLUS_PROOF,
@@ -361,7 +362,7 @@ pub unsafe fn lanes_plus_prove(
         rej_res = rej(
             &out.z,
             &cr,
-            phieta_sigma_6,
+            PHIETA_SIGMA_6,
             ctx,
             rej_phieta,
         ) as ::core::ffi::c_int;
@@ -369,7 +370,7 @@ pub unsafe fn lanes_plus_prove(
             rej_res = rej(
                 core::slice::from_ref(&out.f),
                 core::slice::from_ref(&cm),
-                phieta_m_sigma_6,
+                PHIETA_M_SIGMA_6,
                 ctx,
                 rej_phieta_m,
             ) as ::core::ffi::c_int;
@@ -431,12 +432,12 @@ pub unsafe fn lanes_plus_ver(
     if in_0.z.len() != ulp.A_crt.len() {
         return 0;
     }
-    if norm_check(&in_0.z, phieta_sigma_6) >> 63 as ::core::ffi::c_int
+    if norm_check(&in_0.z, PHIETA_SIGMA_6) >> 63 as ::core::ffi::c_int
         != 0
     {
         return 0 as ::core::ffi::c_int;
     }
-    if norm_check(core::slice::from_ref(&in_0.f), phieta_m_sigma_6)
+    if norm_check(core::slice::from_ref(&in_0.f), PHIETA_M_SIGMA_6)
         >> 63 as ::core::ffi::c_int != 0
     {
         return 0 as ::core::ffi::c_int;
@@ -449,7 +450,7 @@ pub unsafe fn lanes_plus_ver(
     }
     i = 0 as size_t;
     while i < 32 as size_t {
-        offset.poly[i as usize] = lanes_plus_q0
+        offset.poly[i as usize] = LANES_PLUS_Q0
             .wrapping_sub(1 as uint64_t)
             .wrapping_div(2 as uint64_t) as int64_t;
         i = i.wrapping_add(1);
