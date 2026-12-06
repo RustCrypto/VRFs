@@ -86,8 +86,7 @@ fn norm_check(z: &[LANES_PLUS_Rq], bound: uint64_t) -> uint64_t {
     ret
 }
 pub fn lanes_plus_gen(pp: &mut LANES_PLUS_PP, ctx: &mut aes256ctr_ctx) {
-    // SAFETY: lanes_gen writes the fixed parameter arrays and advances this RNG.
-    unsafe { lanes_gen(pp, ctx) };
+    lanes_gen(pp, ctx);
 }
 #[inline]
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
@@ -96,6 +95,9 @@ fn build_lanes_m(s: &mut [i64; 192], u: &LANES_PLUS_Rq, m: &LANES_PLUS_Rq, v: &[
     s[32..64].copy_from_slice(&m.poly);
     s[64..].copy_from_slice(v);
 }
+/// # Safety
+///
+/// The CPU must support AVX2 and FMA.
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 pub unsafe fn lanes_plus_com(
     pub_0: &mut LANES_PLUS_COM_PUB,
@@ -104,9 +106,9 @@ pub unsafe fn lanes_plus_com(
     ctx: &mut aes256ctr_ctx,
 ) {
     let mut s = [0; 192];
-    gaussian_sampler_phieta_m(&mut sec.u.poly, ctx);
+    unsafe { gaussian_sampler_phieta_m(&mut sec.u.poly, ctx) };
     build_lanes_m(&mut s, &sec.u, sec.m, sec.v);
-    lanes_com(pub_0, &mut sec.lanes_com_sec, pp, s.as_ptr(), ctx);
+    unsafe { lanes_com(pub_0, &mut sec.lanes_com_sec, pp, &s, ctx) };
 }
 #[inline]
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
@@ -124,7 +126,7 @@ unsafe fn rej(
             x = x.wrapping_add((c * c - 2 * z * c) as u64);
         }
     }
-    (norm_check(z, sigma_6) | rej_bernoulli(x as i64, ctx)) >> 63
+    (norm_check(z, sigma_6) | unsafe { rej_bernoulli(x as i64, ctx) }) >> 63
 }
 #[inline]
 fn hash(
@@ -302,11 +304,14 @@ fn set_ulp_prime(
 }
 const PHIETA_M_SIGMA_6: u64 = 6_256_029;
 const PHIETA_SIGMA_6: u64 = 1_318_888;
+/// # Safety
+///
+/// The CPU must support AVX2 and FMA.
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 pub unsafe fn lanes_plus_prove(
     out: &mut LANES_PLUS_PROOF,
     pp: &LANES_PLUS_PP,
-    mp_prove: unsafe fn(*mut LANES_MP_PROOF, *const LANES_MP_PROVE_IN),
+    mp_prove: fn(LANES_MP_PROOF<'_>, LANES_MP_PROVE_IN<'_>),
     ulp: &LANES_PLUS_ULP<'_>,
     com_pub: &LANES_PLUS_COM_PUB,
     com_sec: &LANES_PLUS_COM_SEC<'_>,
@@ -330,7 +335,6 @@ pub unsafe fn lanes_plus_prove(
     let mut lanes_s: [int64_t; 192] = [0; 192];
     let mut i: size_t = 0;
     let mut j: size_t = 0;
-    let mut rej_res: ::core::ffi::c_int = 0 as ::core::ffi::c_int;
     let dim_r = ulp.A_crt.len();
     assert_eq!(dim_r, com_sec.r.len());
     out.z.resize(dim_r, LANES_PLUS_Rq::default());
@@ -344,7 +348,7 @@ pub unsafe fn lanes_plus_prove(
     loop {
         i = 0 as size_t;
         while i < dim_r {
-            gaussian_sampler_phieta(&mut y[i].poly, ctx);
+            unsafe { gaussian_sampler_phieta(&mut y[i].poly, ctx) };
             lanes_plus_rq_to_crt(&mut y_crt[i], &y[i]);
             i = i.wrapping_add(1);
         }
@@ -359,49 +363,34 @@ pub unsafe fn lanes_plus_prove(
         }
         let cm = lanes_plus_r_mul(&out.c, com_sec.m);
         lanes_plus_r_add(&mut out.f, &com_sec.u, &cm);
-        rej_res = rej(
-            &out.z,
-            &cr,
-            PHIETA_SIGMA_6,
-            ctx,
-            rej_phieta,
-        ) as ::core::ffi::c_int;
-        if !(rej_res != 0) {
-            rej_res = rej(
+        if unsafe { rej(&out.z, &cr, PHIETA_SIGMA_6, ctx, rej_phieta) } != 0 {
+            continue;
+        }
+        if unsafe {
+            rej(
                 core::slice::from_ref(&out.f),
                 core::slice::from_ref(&cm),
                 PHIETA_M_SIGMA_6,
                 ctx,
                 rej_phieta_m,
-            ) as ::core::ffi::c_int;
-            if !(rej_res != 0) {
-                set_ulp_prime(&mut L, &mut lanes_u, &out.c, &out.f);
-                let ulp_prime = LANES_ULP {
-                    A: L.as_ptr(),
-                    Am: L.len(),
-                    u: lanes_u.as_ptr(),
-                };
-                lanes_prove(
-                    &mut out.lanes_proof,
-                    pp,
-                    mp_prove,
-                    &ulp_prime,
-                    &com_sec.lanes_com_sec,
-                    lanes_s.as_ptr(),
-                    (6 as ::core::ffi::c_int - 4 as ::core::ffi::c_int) as size_t,
-                    6 as size_t,
-                    ctx,
-                );
-            }
+            )
+        } != 0 {
+            continue;
         }
-        if !(rej_res != 0) {
-            break;
+        set_ulp_prime(&mut L, &mut lanes_u, &out.c, &out.f);
+        let ulp_prime = LANES_ULP { A: &L, u: &lanes_u };
+        unsafe {
+            lanes_prove(
+                &mut out.lanes_proof, pp, mp_prove, &ulp_prime, &com_sec.lanes_com_sec,
+                &lanes_s, 2, 6, ctx,
+            );
         }
+        break;
     }
 }
-pub unsafe fn lanes_plus_ver(
+pub fn lanes_plus_ver(
     pp: &LANES_PLUS_PP,
-    mp_ver: unsafe fn(*const LANES_MP_VER) -> ::core::ffi::c_int,
+    mp_ver: fn(&LANES_MP_VER<'_>) -> ::core::ffi::c_int,
     ulp: &LANES_PLUS_ULP<'_>,
     com_pub: &LANES_PLUS_COM_PUB,
     in_0: &LANES_PLUS_PROOF,
@@ -476,9 +465,8 @@ pub unsafe fn lanes_plus_ver(
     set_ulp_prime_fixed(&mut L, &mut lanes_u, ulp.G1, ulp.G2);
     set_ulp_prime(&mut L, &mut lanes_u, &in_0.c, &in_0.f);
     let ulp_prime = LANES_ULP {
-        A: L.as_ptr(),
-        Am: L.len(),
-        u: lanes_u.as_ptr(),
+        A: &L,
+        u: &lanes_u,
     };
     return lanes_ver(
         pp,

@@ -443,6 +443,9 @@ fn set_lanes_plus_ulp(
         g2[i][4 * i..4 * i + 4].copy_from_slice(&GADGET);
     }
 }
+/// # Safety
+///
+/// The CPU must support AVX2 and FMA.
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 pub unsafe fn r_prove(
     out: &mut R_PROOF,
@@ -523,7 +526,7 @@ pub unsafe fn r_prove(
         v: &b,
         u: LANES_PLUS_Rq { poly: [0; 32] },
     };
-    lanes_plus_com(&mut out.t, &mut lanes_plus_com_sec, pp, ctx);
+    unsafe { lanes_plus_com(&mut out.t, &mut lanes_plus_com_sec, pp, ctx) };
     let lanes_plus_ulp = LANES_PLUS_ULP {
         A_crt: ulp.B_crt,
         B_crt: &neg_I_crt,
@@ -531,16 +534,12 @@ pub unsafe fn r_prove(
         G1: &I_d,
         G2: &G,
     };
-    lanes_plus_prove(
-        &mut out.pi,
-        pp,
-        lanes_mp_prove,
-        &lanes_plus_ulp,
-        &out.t,
-        &lanes_plus_com_sec,
-        ctx,
-        rho,
-    );
+    unsafe {
+        lanes_plus_prove(
+            &mut out.pi, pp, lanes_mp_prove, &lanes_plus_ulp, &out.t, &lanes_plus_com_sec,
+            ctx, rho,
+        );
+    }
 }
 pub fn r_ver(
     pp: &R_PP,
@@ -569,7 +568,5 @@ pub fn r_ver(
         G1: &I_d,
         G2: &G,
     };
-    // SAFETY: the statement borrows its matrices, LANES+ checks the proof
-    // dimensions, and lanes_mp_ver accepts the LANES verifier's input.
-    unsafe { lanes_plus_ver(pp, lanes_mp_ver, &lanes_plus_ulp, &in_0.t, &in_0.pi, rho) }
+    lanes_plus_ver(pp, lanes_mp_ver, &lanes_plus_ulp, &in_0.t, &in_0.pi, rho)
 }
