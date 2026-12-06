@@ -1,0 +1,122 @@
+use super::lav_sampler::lav_sampler_rq_crt_1d;
+use crate::{
+    Generate, ProvingKey,
+    lanes::lanes::{LanesPublicParams, LanesRqhat},
+    lanes_plus::lanes_plus_rq::LanesPlusRqCrt,
+    prg::aes256ctr::Aes256Ctr,
+    rounding::r_gen,
+};
+use crypto_common::{
+    array::{Array, ArraySize},
+    rand_core::{CryptoRng, TryCryptoRng},
+    typenum::{U40, U48},
+};
+use std::sync::Arc;
+
+mod sealed {
+    pub trait Sealed {}
+}
+
+/// Compile-time parameters of a supported LaV instantiation.
+pub trait ParameterSet: sealed::Sealed + Copy {
+    /// Number of secret-key polynomials (ℓ).
+    type L: ArraySize;
+    /// Number of public-key polynomials (n).
+    type N: ArraySize;
+    /// Number of low bits dropped from the public-key relation in the proof.
+    const K: u32;
+    /// Largest accepted absolute low part of a reconstructed coefficient.
+    const REJECTION_BOUND: u64;
+}
+
+/// LaV parameter set from the C reference implementation.
+///
+/// Esgin et al. give the rationale in [§6.5 of ePrint 2022/141] (September 2023
+/// revision). The C implementation fixes [the ranks and rounding shift], [the
+/// rejection bound], [the LANES+ ring], and [the LANES parameters]. The
+/// [canonical C vectors] use this set with two different public setup seeds.
+///
+/// [§6.5 of ePrint 2022/141]: https://opencryptology.org/2022/141/versions/20240114T061334Z.pdf#page=32
+/// [the ranks and rounding shift]: https://gitlab.com/raykzhao/lav/-/blob/6d8a10c51cbedddbc315409a2308d48d874519cd/lav/lav.h#L7-25
+/// [the rejection bound]: https://gitlab.com/raykzhao/lav/-/blob/6d8a10c51cbedddbc315409a2308d48d874519cd/lav/lav.c#L103
+/// [the LANES+ ring]: https://gitlab.com/raykzhao/lav/-/blob/6d8a10c51cbedddbc315409a2308d48d874519cd/lanes_plus/lanes_plus_rq.h#L7-11
+/// [the LANES parameters]: https://gitlab.com/raykzhao/lav/-/blob/6d8a10c51cbedddbc315409a2308d48d874519cd/lanes/lanes_rqhat.h#L11-28
+/// [canonical C vectors]: https://github.com/tarcieri/lav/commit/64574f85c576679eb3216ca71079829b0ede2b11
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Lav;
+
+impl sealed::Sealed for Lav {}
+impl ParameterSet for Lav {
+    type L = U40;
+    type N = U48;
+    const K: u32 = 26;
+    const REJECTION_BOUND: u64 = 33_523_200;
+}
+
+/// Public setup for a parameter set. Clones share the expanded matrices.
+#[derive(Clone)]
+pub struct PublicParams<P: ParameterSet = Lav>(pub(super) Arc<Expanded<P>>);
+
+pub(super) struct Expanded<P: ParameterSet> {
+    seed: [u8; 32],
+    pub(super) pp_prime: LanesPublicParams,
+    pub(super) a_crt: Array<Box<Array<LanesPlusRqCrt, P::L>>, P::N>,
+}
+
+impl<P: ParameterSet> PublicParams<P> {
+    /// Reproduce the public setup from a uniformly sampled public seed.
+    pub fn from_seed(seed: &[u8; 32]) -> Self {
+        let mut ctx = Aes256Ctr::new(seed, 0);
+        let mut pp_prime = LanesPublicParams {
+            B0: boxed_rows([LanesRqhat::default(); 22]),
+            b: boxed_rows([LanesRqhat::default(); 22]),
+        };
+        r_gen(&mut pp_prime, &mut ctx);
+        let a_crt = Array::from_fn(|_| {
+            let mut row = Array::default();
+            lav_sampler_rq_crt_1d(&mut row, &mut ctx);
+            Box::new(row)
+        });
+        Self(Arc::new(Expanded {
+            seed: *seed,
+            pp_prime,
+            a_crt,
+        }))
+    }
+
+    /// Return the public seed from which these parameters can be reproduced.
+    pub fn seed(&self) -> &[u8; 32] {
+        &self.0.seed
+    }
+
+    /// Generate a new proving key that shares this setup.
+    pub fn generate_key_from_rng<R: CryptoRng + ?Sized>(&self, rng: &mut R) -> ProvingKey<P> {
+        let Ok(key) = self.try_generate_key_from_rng(rng);
+        key
+    }
+
+    /// Generate a new proving key that shares this setup, propagating RNG errors.
+    pub fn try_generate_key_from_rng<R: TryCryptoRng + ?Sized>(
+        &self,
+        rng: &mut R,
+    ) -> Result<ProvingKey<P>, R::Error> {
+        Ok(ProvingKey::from_seed(
+            self,
+            &<[u8; 32]>::try_generate_from_rng(rng)?,
+        ))
+    }
+}
+
+impl<P: ParameterSet> Generate for PublicParams<P> {
+    fn try_generate_from_rng<R: TryCryptoRng + ?Sized>(rng: &mut R) -> Result<Self, R::Error> {
+        Ok(Self::from_seed(&<[u8; 32]>::try_generate_from_rng(rng)?))
+    }
+}
+
+// Allocate the matrix by rows to avoid placing a full matrix on the stack.
+fn boxed_rows<T: Clone, const N: usize>(row: T) -> Box<[T; N]> {
+    vec![row; N]
+        .into_boxed_slice()
+        .try_into()
+        .unwrap_or_else(|_| unreachable!())
+}

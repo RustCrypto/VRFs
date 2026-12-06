@@ -1,9 +1,12 @@
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 use crate::{
-    lanes::lanes_mp::lanes_mp_prove,
+    lanes::{
+        lanes::{LanesRqhat16, LanesSecretCommitment},
+        lanes_mp::lanes_mp_prove,
+    },
     lanes_plus::{
         LANES_PLUS_Q0,
-        lanes_plus::{lanes_plus_com, lanes_plus_prove},
+        lanes_plus::{LanesPlusSecretCommitment, lanes_plus_com, lanes_plus_prove},
         lanes_plus_rq::{
             lanes_plus_crt_to_rq, lanes_plus_rq_crt_inner_product_nomodq,
             lanes_plus_rq_crt_sub_assign_nomodq, lanes_plus_rq_to_crt,
@@ -16,29 +19,13 @@ use crate::{
         lanes_plus::{lanes_plus_gen, lanes_plus_ver},
         lanes_plus_rq::lanes_plus_rounding_mulq0_to_crt,
     },
-};
-
-pub use crate::{
-    lanes::lanes::{
-        LanesProof, LanesPublicCommitment, LanesPublicParams, LanesRqhat, LanesRqhat16,
-        LanesSecretCommitment,
-    },
-    lanes_plus::{
-        lanes_plus::{
-            LanesPlusProof, LanesPlusPublicCommitment, LanesPlusPublicParams, LanesPlusRho,
-            LanesPlusSecretCommitment, LanesPlusUlp,
-        },
-        lanes_plus_rq::{LanesPlusRq, LanesPlusRqCrt},
-    },
     prg::aes256ctr::Aes256Ctr,
 };
-
-#[doc(hidden)]
-pub use crate::compat::{
-    LANES_COM_PUB, LANES_COM_SEC, LANES_PLUS_COM_PUB, LANES_PLUS_COM_SEC, LANES_PLUS_PP,
-    LANES_PLUS_PROOF, LANES_PLUS_RHO, LANES_PLUS_Rq, LANES_PLUS_Rq_CRT, LANES_PLUS_ULP, LANES_PP,
-    LANES_PROOF, LANES_Rqhat, LANES_Rqhat_16, R_PP, R_PROOF, R_ULP, aes256ctr_ctx, int8_t, int16_t,
-    int32_t, int64_t, size_t, uint64_t,
+use crate::lanes_plus::{
+    lanes_plus::{
+        LanesPlusProof, LanesPlusPublicCommitment, LanesPlusPublicParams, LanesPlusRho, LanesPlusUlp,
+    },
+    lanes_plus_rq::{LanesPlusRq, LanesPlusRqCrt},
 };
 
 pub type RoundingPublicParams = LanesPlusPublicParams;

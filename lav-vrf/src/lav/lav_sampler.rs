@@ -7,12 +7,6 @@ use shake::{ExtendableOutput, Shake256, Update, XofReader};
 pub use crate::lanes_plus::lanes_plus_rq::{LanesPlusRq, LanesPlusRqCrt};
 pub use crate::prg::aes256ctr::Aes256Ctr;
 
-#[doc(hidden)]
-pub use crate::compat::{
-    LANES_PLUS_Rq, LANES_PLUS_Rq_CRT, aes256ctr_ctx, int8_t, int32_t, int64_t, size_t, uint8_t,
-    uint16_t, uint64_t,
-};
-
 #[inline]
 fn sample_below<const N: usize>(read: &mut impl FnMut(&mut [u8]), bound: u64) -> u64 {
     let mut bytes = [0; 8];
@@ -54,7 +48,7 @@ pub fn lav_sampler_ternary_1d(out: &mut [LanesPlusRq], ctx: &mut Aes256Ctr) {
     }
 }
 
-pub fn lav_sampler_g_crt(out: &mut [LanesPlusRqCrt; super::LAV_L], msg: &[u8]) {
+pub fn lav_sampler_g_crt(out: &mut [LanesPlusRqCrt], msg: &[u8]) {
     let mut xof = Shake256::default().chain(msg).finalize_xof();
     sample_crt(out, |bytes| xof.read(bytes));
 }

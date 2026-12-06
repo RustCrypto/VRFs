@@ -18,12 +18,16 @@ categories = ["algorithms", "cryptography"]
 
 [dependencies]
 aes = "0.9"
+crypto-common = { version = "0.2", features = ["rand_core"] }
 ctr = "0.10"
 shake = { version = "0.1", default-features = false }
 
 [target.'cfg(any(target_arch = "x86", target_arch = "x86_64"))'.dependencies]
 cpufeatures = "0.3"
 ctutils = "0.4.9"
+
+[features]
+getrandom = ["crypto-common/getrandom"]
 
 [lints]
 workspace = true

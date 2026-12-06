@@ -1,30 +1,22 @@
-use super::lav::{LavOutput, LavPublicKey, LavPublicParams, LavSecretKey, lav_eval_avx2};
-use crate::{UnsupportedCpu, prg::aes256ctr::Aes256Ctr};
+use super::lav::lav_eval_avx2;
+use crate::{
+    Generate, Output, ParameterSet, Proof, ProvingKey, UnsupportedCpu, prg::aes256ctr::Aes256Ctr,
+};
+use crypto_common::rand_core::CryptoRng;
 
 cpufeatures::new!(eval_features, "avx2", "fma", "sse4.1");
 
-/// Evaluates the VRF, replacing the value and proof in `out`.
-///
-/// # Errors
-///
-/// Returns [`UnsupportedCpu`] if AVX2, FMA, or SSE4.1 is unavailable.
-/// The check runs before modifying `out` or advancing `ctx`.
-pub fn lav_eval(
-    out: &mut LavOutput,
-    pp: &LavPublicParams,
-    pk: &LavPublicKey,
-    sk: &LavSecretKey,
+pub(super) fn prove_with_rng<P: ParameterSet, R: CryptoRng + ?Sized>(
+    key: &ProvingKey<P>,
+    rng: &mut R,
     msg: &[u8],
-    ctx: &mut Aes256Ctr,
-) -> Result<(), UnsupportedCpu> {
+) -> Result<(Output<P>, Proof<P>), UnsupportedCpu> {
     if !eval_features::get() {
         return Err(UnsupportedCpu);
     }
 
+    let mut ctx = Aes256Ctr::new(&<[u8; 32]>::generate_from_rng(rng), 0);
     #[expect(unsafe_code)]
     // SAFETY: the check above covers every target feature of `lav_eval_avx2`.
-    unsafe {
-        lav_eval_avx2(out, pp, pk, sk, msg, ctx);
-    }
-    Ok(())
+    Ok(unsafe { lav_eval_avx2(key, msg, &mut ctx) })
 }

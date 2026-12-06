@@ -1,12 +1,42 @@
-//! LaV: Lattice VRF
+//! LaV: Lattice VRF.
+//!
+//! A [`ProvingKey`] evaluates a message to a deterministic [`Output`] and a
+//! randomized [`Proof`]. The corresponding [`VerifyingKey`] checks both.
+//!
+//! ```
+//! use lav_vrf::{Generate, Lav, ProvingKey, rand_core::CryptoRng};
+//!
+//! fn example(rng: &mut impl CryptoRng) -> Result<(), Box<dyn std::error::Error>> {
+//!     let key = ProvingKey::<Lav>::generate_from_rng(rng);
+//!     let (output, proof) = key.prove_with_rng(rng, b"message")?;
+//!     key.verifying_key().verify(b"message", &output, &proof)?;
+//!     Ok(())
+//! }
+//! ```
 
-mod compat;
+mod lanes;
+mod lanes_plus;
+mod lav;
+mod prg;
+mod rounding;
 
-pub mod lanes;
-pub mod lanes_plus;
-pub mod lav;
-pub mod prg;
-pub mod rounding;
+pub use crypto_common::{Generate, rand_core};
+pub use lav::{
+    lav::{Output, Proof, ProvingKey, VerifyingKey},
+    params::{Lav, ParameterSet, PublicParams},
+};
+
+/// A proof failed verification for the supplied message, output, and key.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct InvalidProof;
+
+impl core::fmt::Display for InvalidProof {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str("invalid LaV proof")
+    }
+}
+
+impl core::error::Error for InvalidProof {}
 
 /// The CPU lacks a feature required for LaV proof generation.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

@@ -1,11 +1,6 @@
 use super::LANES_PLUS_Q0;
 
-#[doc(hidden)]
-pub use crate::compat::{
-    LANES_PLUS_Rq, LANES_PLUS_Rq_CRT, int32_t, int64_t, size_t, uint32_t, uint64_t,
-};
-
-#[derive(Copy, Clone, Default)]
+#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 #[repr(C)]
 pub struct LanesPlusRq {
     pub poly: [i64; 32],
@@ -566,6 +561,7 @@ pub fn lanes_plus_rq_crt_add_assign_nomodq(a: &mut LanesPlusRqCrt, b: &LanesPlus
     }
 }
 
+#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 pub fn lanes_plus_rq_crt_add_assign(a: &mut LanesPlusRqCrt, b: &LanesPlusRqCrt) {
     lanes_plus_rq_crt_add_assign_nomodq(a, b);
     lanes_plus_rq_crt_modq(a);
@@ -608,15 +604,6 @@ pub fn lanes_plus_rq_crt_inner_product_nomodq(
     b: &[LanesPlusRqCrt],
 ) {
     inner_product(out, a, b, lanes_plus_rq_crt_mul);
-}
-
-pub fn lanes_plus_rq_crt_inner_product(
-    out: &mut LanesPlusRqCrt,
-    a: &[LanesPlusRqCrt],
-    b: &[LanesPlusRqCrt],
-) {
-    lanes_plus_rq_crt_inner_product_nomodq(out, a, b);
-    lanes_plus_rq_crt_modq(out);
 }
 
 pub fn lanes_plus_rq_crt_inner_product_nomodq_ntt(

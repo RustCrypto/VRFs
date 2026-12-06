@@ -1,20 +1,28 @@
-//! Known-answer tests for the translated Rust implementation. See data/README.md.
+//! Known-answer tests for the LaV API. See tests/data/README.md.
 
-use lav_vrf::{
-    lav::lav::{
-        LanesPlusRq, LanesPlusRqCrt, LanesPublicParams, LanesRqhat, LavOutput, LavPublicKey,
-        LavPublicParams, LavSecretKey, lav_keygen, lav_paramgen, lav_verify,
-    },
-    prg::aes256ctr::Aes256Ctr,
-};
-use std::{collections::BTreeMap, fmt::Debug, slice, str::FromStr};
+use super::*;
+use crate::rand_core::{TryCryptoRng, TryRng, UnwrapErr, utils::next_word_via_fill};
+use std::{collections::BTreeMap, fmt::Debug, io::Read, str::FromStr, sync::Arc};
 
-const LAV_L: usize = 40;
-const LAV_N: usize = 48;
 const GAMMA_LEN: usize = 2 * 32;
-const EMPTY_PK: LavPublicKey = LavPublicKey {
-    t: [LanesPlusRq { poly: [0; 32] }; LAV_N],
-};
+
+// Supply the exact seed bytes recorded by the C KAT generator.
+struct KatRng<'a>(&'a [u8]);
+
+impl TryRng for KatRng<'_> {
+    type Error = std::io::Error;
+    fn try_next_u32(&mut self) -> std::io::Result<u32> {
+        next_word_via_fill(self)
+    }
+    fn try_next_u64(&mut self) -> std::io::Result<u64> {
+        next_word_via_fill(self)
+    }
+    fn try_fill_bytes(&mut self, dst: &mut [u8]) -> std::io::Result<()> {
+        self.0.read_exact(dst)
+    }
+}
+
+impl TryCryptoRng for KatRng<'_> {}
 
 #[derive(Clone, Copy)]
 enum Mode {
@@ -29,7 +37,9 @@ struct Kat {
 }
 
 fn vectors(mode: Mode) -> Vec<Kat> {
-    let lines: Vec<_> = include_str!("data/lav-kats.rsp").lines().collect();
+    let lines: Vec<_> = include_str!("../../tests/data/lav-kats.rsp")
+        .lines()
+        .collect();
     let vectors: Vec<_> = lines
         .split(|line| line.is_empty())
         .enumerate()
@@ -64,37 +74,16 @@ impl Kat {
             .collect()
     }
 
-    fn rng(&self, name: &str) -> Aes256Ctr {
-        let seed: [u8; 32] = self.bytes(name).try_into().unwrap();
-        Aes256Ctr::new(&seed, 0)
+    fn seed(&self, name: &str) -> [u8; 32] {
+        self.bytes(name).try_into().unwrap()
     }
 
-    fn parameters(&self) -> Box<[LavPublicParams]> {
-        const POLY: LanesRqhat = LanesRqhat { poly: [0; 128] };
-        const CRT: LanesPlusRqCrt = LanesPlusRqCrt {
-            poly_q0: [0; 32],
-            poly_p: [0; 32],
-        };
-        static EMPTY: LavPublicParams = LavPublicParams {
-            pp_prime: LanesPublicParams {
-                B0: [[POLY; 22]; 7],
-                b: [[POLY; 22]; 9],
-            },
-            A_crt: [[CRT; LAV_L]; LAV_N],
-        };
-        // Copy directly to the heap without a full parameter set on the test thread's stack.
-        let mut pp = Box::<[LavPublicParams]>::from(slice::from_ref(&EMPTY));
-        lav_paramgen(&mut pp[0], &mut self.rng("param_seed"));
-        pp
-    }
-
-    fn keypair(&self, pp: &LavPublicParams) -> (LavPublicKey, LavSecretKey) {
-        let mut pk = EMPTY_PK;
-        let mut sk = LavSecretKey {
-            s: [LanesPlusRq::default(); LAV_L],
-        };
-        lav_keygen(&mut pk, &mut sk, pp, &mut self.rng("key_seed"));
-        (pk, sk)
+    fn keypair(&self) -> ProvingKey {
+        let seeds = [self.seed("param_seed"), self.seed("key_seed")].concat();
+        let mut rng = KatRng(&seeds);
+        let key = ProvingKey::generate_from_rng(&mut UnwrapErr(&mut rng));
+        assert!(rng.0.is_empty());
+        key
     }
 
     // Use the same field order and lengths to check generated coefficients and load verifier inputs.
@@ -121,21 +110,21 @@ impl Kat {
         );
     }
 
-    fn public_key(&self, pk: &mut LavPublicKey) {
+    fn public_key(&self, pk: &mut VerifyingKey) {
         self.coefficients("pk.t", pk.t.iter_mut().flat_map(|p| &mut p.poly));
     }
 
-    fn output(&self, out: &mut LavOutput) {
+    fn output(&self, output: &mut Output, proof: &mut Proof) {
         macro_rules! polys {
             ($name:literal, $polys:expr) => {
                 self.coefficients($name, $polys.iter_mut().flat_map(|p| &mut p.poly))
             };
         }
-        self.coefficients("v", &mut out.v.poly);
-        let t = &mut out.sigma.t;
+        self.coefficients("v", &mut output.0.poly);
+        let t = &mut proof.0.t;
         polys!("sigma.t.t0", t.t0);
         polys!("sigma.t.t", t.t);
-        let pi = &mut out.sigma.pi;
+        let pi = &mut proof.0.pi;
         self.coefficients("sigma.pi.c", &mut pi.c.poly);
         polys!("sigma.pi.z", pi.z);
         self.coefficients("sigma.pi.f", &mut pi.f.poly);
@@ -178,35 +167,29 @@ fn aes256ctr_reference_stream() {
     assert_eq!(split, whole);
 }
 
-#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 #[test]
 fn evaluate() {
-    use lav_vrf::{UnsupportedCpu, lav::lav::lav_eval};
-
+    #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
     let supported = is_x86_feature_detected!("avx2")
         && is_x86_feature_detected!("fma")
         && is_x86_feature_detected!("sse4.1");
-    let mut out = LavOutput::default();
-    out.v.poly.fill(-1);
-    out.sigma.pi.lanes_proof.gamma.push(-1);
+    #[cfg(not(any(target_arch = "x86", target_arch = "x86_64")))]
+    let supported = false;
+
     for kat in vectors(Mode::Compare) {
-        let pp = &kat.parameters()[0];
+        let key = kat.keypair();
         let msg = kat.bytes("msg");
-        let (pk, sk) = kat.keypair(pp);
-        let mut rng = kat.rng("eval_seed");
-        let result = lav_eval(&mut out, pp, &pk, &sk, &msg, &mut rng);
+        let seed = kat.seed("eval_seed");
+        let mut rng = KatRng(&seed);
+        let result = key.prove_with_rng(&mut UnwrapErr(&mut rng), &msg);
         if supported {
-            result.unwrap();
-            kat.output(&mut out);
+            let (mut value, mut proof) = result.unwrap();
+            assert!(rng.0.is_empty());
+            kat.output(&mut value, &mut proof);
+            assert_eq!(key.verifying_key().verify(&msg, &value, &proof), Ok(()));
         } else {
-            assert_eq!(result, Err(UnsupportedCpu));
-            assert_eq!(out.v.poly, [-1; 32]);
-            assert_eq!(out.sigma.pi.lanes_proof.gamma, [-1]);
-            let mut actual = [0; 64];
-            let mut expected = [0; 64];
-            rng.fill(&mut actual);
-            kat.rng("eval_seed").fill(&mut expected);
-            assert_eq!(actual, expected);
+            assert!(matches!(result, Err(UnsupportedCpu)));
+            assert_eq!(rng.0, seed);
         }
     }
 }
@@ -214,52 +197,92 @@ fn evaluate() {
 #[test]
 fn keygen() {
     for kat in vectors(Mode::Compare) {
-        let (mut pk, mut sk) = kat.keypair(&kat.parameters()[0]);
-        kat.public_key(&mut pk);
-        kat.coefficients("sk.s", sk.s.iter_mut().flat_map(|p| &mut p.poly));
+        let mut key = kat.keypair();
+        kat.public_key(&mut key.verifying_key);
+        kat.coefficients("sk.s", key.s.iter_mut().flat_map(|p| &mut p.poly));
+
+        let params = key.verifying_key().public_params();
+        assert_eq!(params.seed(), &kat.seed("param_seed"));
+        let mut shared =
+            params.generate_key_from_rng(&mut UnwrapErr(KatRng(&kat.seed("key_seed"))));
+        assert!(Arc::ptr_eq(
+            &params.0,
+            &shared.verifying_key().public_params().0
+        ));
+        kat.public_key(&mut shared.verifying_key);
+        kat.coefficients("sk.s", shared.s.iter_mut().flat_map(|p| &mut p.poly));
+    }
+}
+
+#[test]
+fn keygen_propagates_rng_error() {
+    for available in [0, 32] {
+        let mut rng = KatRng(&[0; 32][..available]);
+        assert!(
+            matches!(ProvingKey::<Lav>::try_generate_from_rng(&mut rng), Err(e)
+            if e.kind() == std::io::ErrorKind::UnexpectedEof)
+        );
     }
 }
 
 #[test]
 fn verify_reference_proofs() {
     for kat in vectors(Mode::Load) {
-        let pp = &kat.parameters()[0];
-        let mut pk = EMPTY_PK;
-        kat.public_key(&mut pk);
-        let mut out = LavOutput::default();
-        out.sigma.pi.z.resize(LAV_L, LanesPlusRq::default());
-        out.sigma.pi.lanes_proof.gamma.resize(GAMMA_LEN, 0);
-        kat.output(&mut out);
+        let mut key = VerifyingKey {
+            params: PublicParams::from_seed(&kat.seed("param_seed")),
+            t: Array::default(),
+        };
+        kat.public_key(&mut key);
+        let mut output = Output(LanesPlusRq::default(), PhantomData);
+        let mut proof = Proof(RoundingProof::default(), PhantomData);
+        proof
+            .0
+            .pi
+            .z
+            .resize(<Lav as ParameterSet>::L::USIZE, LanesPlusRq::default());
+        proof.0.pi.lanes_proof.gamma.resize(GAMMA_LEN, 0);
+        kat.output(&mut output, &mut proof);
 
-        let verify_proof = |msg: &[u8], out: &LavOutput| lav_verify(pp, &pk, msg, out);
-        let verify = |name: &str, msg: &[u8], out: &LavOutput| {
+        let verify = |name: &str, msg: &[u8], output: &Output| {
             let expected = kat.fields[name].parse::<i32>().unwrap();
-            let actual = verify_proof(msg, out);
-            assert_eq!(actual, expected, "KAT {} {name}", kat.count);
+            let actual = key.verify(msg, output, &proof);
+            assert_eq!(
+                i32::from(actual.is_ok()),
+                expected,
+                "KAT {} {name}",
+                kat.count
+            );
         };
         let mut msg = kat.bytes("msg");
-        verify("verify", &msg, &out);
+        verify("verify", &msg, &output);
         msg.push(0);
-        verify("verify_msg_plus_00", &msg, &out);
+        verify("verify_msg_plus_00", &msg, &output);
         msg.pop();
-        out.v.poly[0] ^= 1;
-        verify("verify_v0_xor_1", &msg, &out);
-        out.v.poly[0] ^= 1;
+        output.0.poly[0] ^= 1;
+        verify("verify_v0_xor_1", &msg, &output);
+        output.0.poly[0] ^= 1;
+
+        let other = ProvingKey::from_seed(key.public_params(), &[0; 32]);
+        assert_eq!(
+            other.verifying_key().verify(&msg, &output, &proof),
+            Err(InvalidProof)
+        );
 
         // Check both sides of each length using an otherwise valid reference proof.
-        let last_z = out.sigma.pi.z.pop().unwrap();
-        assert_eq!(verify_proof(&msg, &out), 0);
-        out.sigma.pi.z.extend([last_z, last_z]);
-        assert_eq!(verify_proof(&msg, &out), 0);
-        out.sigma.pi.z.pop();
+        let last_z = proof.0.pi.z.pop().unwrap();
+        assert_eq!(key.verify(&msg, &output, &proof), Err(InvalidProof));
+        proof.0.pi.z.extend([last_z, last_z]);
+        assert_eq!(key.verify(&msg, &output, &proof), Err(InvalidProof));
+        proof.0.pi.z.pop();
 
-        let last_gamma = out.sigma.pi.lanes_proof.gamma.pop().unwrap();
-        assert_eq!(verify_proof(&msg, &out), 0);
-        out.sigma
+        let last_gamma = proof.0.pi.lanes_proof.gamma.pop().unwrap();
+        assert_eq!(key.verify(&msg, &output, &proof), Err(InvalidProof));
+        proof
+            .0
             .pi
             .lanes_proof
             .gamma
             .extend([last_gamma, last_gamma]);
-        assert_eq!(verify_proof(&msg, &out), 0);
+        assert_eq!(key.verify(&msg, &output, &proof), Err(InvalidProof));
     }
 }
