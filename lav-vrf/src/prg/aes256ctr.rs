@@ -27,3 +27,18 @@ impl Aes256Ctr {
         self.0.write_keystream(out);
     }
 }
+
+// The reference AES sampler starts a new 64-byte block whenever a draw
+// won't fit. The unused tail belongs to the previous block.
+pub(crate) fn aes_reader(ctx: &mut Aes256Ctr) -> impl FnMut(&mut [u8]) + '_ {
+    let mut block = [0u8; 64];
+    let mut pos = block.len();
+    move |out| {
+        if block.len() - pos < out.len() {
+            ctx.fill(&mut block);
+            pos = 0;
+        }
+        out.copy_from_slice(&block[pos..pos + out.len()]);
+        pos += out.len();
+    }
+}

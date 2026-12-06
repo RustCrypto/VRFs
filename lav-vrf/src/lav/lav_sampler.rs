@@ -1,4 +1,7 @@
-use crate::lanes_plus::lanes_plus_rq::{lanes_plus_modp, lanes_plus_modq0};
+use crate::{
+    lanes_plus::lanes_plus_rq::{lanes_plus_modp, lanes_plus_modq0},
+    prg::aes256ctr::aes_reader,
+};
 use shake::{ExtendableOutput, Shake256, Update, XofReader};
 
 pub use crate::lanes_plus::lanes_plus_rq::{LANES_PLUS_Rq, LANES_PLUS_Rq_CRT};
@@ -11,21 +14,6 @@ pub type uint16_t = u16;
 pub type int32_t = i32;
 pub type int64_t = i64;
 pub type uint64_t = u64;
-
-// The reference AES sampler starts a new 64-byte block whenever a draw
-// won't fit. The unused tail belongs to the previous block.
-fn aes_reader(ctx: &mut aes256ctr_ctx) -> impl FnMut(&mut [u8]) + '_ {
-    let mut block = [0u8; 64];
-    let mut pos = block.len();
-    move |out| {
-        if block.len() - pos < out.len() {
-            ctx.fill(&mut block);
-            pos = 0;
-        }
-        out.copy_from_slice(&block[pos..pos + out.len()]);
-        pos += out.len();
-    }
-}
 
 #[inline]
 fn sample_below<const N: usize>(read: &mut impl FnMut(&mut [u8]), bound: u64) -> u64 {
