@@ -1,7 +1,7 @@
 use super::{
     LANES_QHAT,
     lanes_rqhat::{
-        lanes_rqhat_add, lanes_rqhat_inner_product_B0, lanes_rqhat_inner_product_b,
+        lanes_rqhat_add, lanes_rqhat_inner_product_b, lanes_rqhat_inner_product_b0,
         lanes_rqhat_inner_product_nomodqhat_b, lanes_rqhat_intt, lanes_rqhat_modqhat,
         lanes_rqhat_mul, lanes_rqhat_ntt,
     },
@@ -16,104 +16,109 @@ use super::{
 use crate::prg::gaussian_avx::{gaussian_sampler_s1, gaussian_sampler_s2};
 
 pub use super::{
-    lanes_mp::{LANES_MP_PROOF, LANES_MP_PROVE_IN, LANES_MP_VER},
-    lanes_rqhat::{LANES_Rqhat, LANES_Rqhat_16},
+    lanes_mp::{LanesMpProof, LanesMpProverInput, LanesMpVerifierInput},
+    lanes_rqhat::{LanesRqhat, LanesRqhat16},
 };
-pub use crate::prg::aes256ctr::Aes256Ctr as aes256ctr_ctx;
+pub use crate::prg::aes256ctr::Aes256Ctr;
 
-pub type size_t = usize;
-pub type int16_t = i16;
-pub type uint32_t = u32;
-pub type int64_t = i64;
-pub type uint64_t = u64;
+#[doc(hidden)]
+pub use crate::compat::{
+    LANES_COM_PUB, LANES_COM_SEC, LANES_MP_PROOF, LANES_MP_PROVE_IN, LANES_MP_VER, LANES_PP,
+    LANES_PROOF, LANES_Rqhat, LANES_Rqhat_16, LANES_ULP, aes256ctr_ctx, int16_t, int64_t, size_t,
+    uint32_t, uint64_t,
+};
+
 #[derive(Copy, Clone)]
 #[repr(C)]
-pub struct LANES_PP {
-    pub B0: [[LANES_Rqhat; 22]; 7],
-    pub b: [[LANES_Rqhat; 22]; 9],
+#[expect(non_snake_case, reason = "B0 names the LANES commitment matrix")]
+pub struct LanesPublicParams {
+    pub B0: [[LanesRqhat; 22]; 7],
+    pub b: [[LanesRqhat; 22]; 9],
 }
 #[derive(Copy, Clone, Default)]
 #[repr(C)]
-pub struct LANES_COM_PUB {
-    pub t0: [LANES_Rqhat; 7],
-    pub t: [LANES_Rqhat; 6],
+pub struct LanesPublicCommitment {
+    pub t0: [LanesRqhat; 7],
+    pub t: [LanesRqhat; 6],
 }
 #[derive(Copy, Clone)]
 #[repr(C)]
-pub struct LANES_COM_SEC {
-    pub r: [LANES_Rqhat_16; 22],
+pub struct LanesSecretCommitment {
+    pub r: [LanesRqhat16; 22],
 }
 #[derive(Copy, Clone)]
-pub struct LANES_ULP<'a> {
+#[expect(non_snake_case, reason = "A names the matrix in the LANES linear relation")]
+pub struct LanesUlp<'a> {
     pub A: &'a [[i64; 192]],
     pub u: &'a [i64],
 }
 #[derive(Clone, Default)]
-pub struct LANES_PROOF {
-    pub tN: [LANES_Rqhat; 3],
-    pub w: [LANES_Rqhat; 7],
-    pub alpha: [LANES_Rqhat; 6],
-    pub gamma: Vec<int64_t>,
-    pub h: LANES_Rqhat,
-    pub v: LANES_Rqhat,
-    pub v_prime: LANES_Rqhat,
-    pub c: LANES_Rqhat_16,
-    pub z: [LANES_Rqhat_16; 22],
+#[expect(non_snake_case, reason = "tN names the proof component in the reference vectors")]
+pub struct LanesProof {
+    pub tN: [LanesRqhat; 3],
+    pub w: [LanesRqhat; 7],
+    pub alpha: [LanesRqhat; 6],
+    pub gamma: Vec<i64>,
+    pub h: LanesRqhat,
+    pub v: LanesRqhat,
+    pub v_prime: LanesRqhat,
+    pub c: LanesRqhat16,
+    pub z: [LanesRqhat16; 22],
 }
 #[inline]
-fn check_rqhat_equal(a: &LANES_Rqhat, b: &LANES_Rqhat) -> i32 {
+fn check_rqhat_equal(a: &LanesRqhat, b: &LanesRqhat) -> i32 {
     i32::from(a.poly == b.poly)
 }
 #[inline]
-fn con_add(x: uint64_t, q: uint64_t) -> uint64_t {
+fn con_add(x: u64, q: u64) -> u64 {
     return x.wrapping_add((x >> 63 as ::core::ffi::c_int).wrapping_neg() & q);
 }
 const PLANTARD_FACTOR: i64 = 21_302_177;
 #[inline]
 fn lanes_plantard(
-    a: uint64_t,
-    b: uint64_t,
-    r: uint64_t,
-    q: uint64_t,
-) -> uint64_t {
-    let c: uint64_t = a.wrapping_mul(b).wrapping_mul(r);
-    return (c >> 32 as ::core::ffi::c_int).wrapping_add(1 as uint64_t).wrapping_mul(q)
+    a: u64,
+    b: u64,
+    r: u64,
+    q: u64,
+) -> u64 {
+    let c: u64 = a.wrapping_mul(b).wrapping_mul(r);
+    return (c >> 32 as ::core::ffi::c_int).wrapping_add(1 as u64).wrapping_mul(q)
         >> 32 as ::core::ffi::c_int;
 }
 #[inline]
 fn lanes_plantard_const(
-    a: uint64_t,
-    b: uint64_t,
-    q: uint64_t,
-) -> uint64_t {
-    return lanes_plantard(a, b, 1 as uint64_t, q);
+    a: u64,
+    b: u64,
+    q: u64,
+) -> u64 {
+    return lanes_plantard(a, b, 1 as u64, q);
 }
 #[inline]
-fn lanes_modqhat_plantard(a: uint64_t, b: uint64_t) -> uint64_t {
-    return lanes_plantard(a, b, 4458602998682878017 as uint64_t, LANES_QHAT);
+fn lanes_modqhat_plantard(a: u64, b: u64) -> u64 {
+    return lanes_plantard(a, b, 4458602998682878017 as u64, LANES_QHAT);
 }
 #[inline]
-fn lanes_modqhat_plantard_const(a: uint64_t, b: uint64_t) -> uint64_t {
+fn lanes_modqhat_plantard_const(a: u64, b: u64) -> u64 {
     return lanes_plantard_const(a, b, LANES_QHAT);
 }
 #[inline]
-fn lanes_modqhat(a: uint64_t) -> uint64_t {
-    return lanes_modqhat_plantard_const(a, 274861388769 as uint64_t);
+fn lanes_modqhat(a: u64) -> u64 {
+    return lanes_modqhat_plantard_const(a, 274861388769 as u64);
 }
 #[inline]
-fn lanes_modqhat_plantard_convert(a: uint64_t) -> uint64_t {
-    return lanes_modqhat_plantard_const(a, 5855145954016288630 as uint64_t);
+fn lanes_modqhat_plantard_convert(a: u64) -> u64 {
+    return lanes_modqhat_plantard_const(a, 5855145954016288630 as u64);
 }
-pub fn lanes_gen(out: &mut LANES_PP, ctx: &mut aes256ctr_ctx) {
+pub fn lanes_gen(out: &mut LanesPublicParams, ctx: &mut Aes256Ctr) {
     for (i, row) in out.B0.iter_mut().enumerate() {
-        row[..7].fill(LANES_Rqhat::default());
+        row[..7].fill(LanesRqhat::default());
         for coeff in row[i].poly.iter_mut().step_by(4) {
             *coeff = PLANTARD_FACTOR;
         }
         lanes_sampler_rqhat_1d(&mut row[7..], ctx);
     }
     for (i, row) in out.b.iter_mut().enumerate() {
-        row[..16].fill(LANES_Rqhat::default());
+        row[..16].fill(LanesRqhat::default());
         for coeff in row[7 + i].poly.iter_mut().step_by(4) {
             *coeff = PLANTARD_FACTOR;
         }
@@ -124,25 +129,25 @@ pub fn lanes_gen(out: &mut LANES_PP, ctx: &mut aes256ctr_ctx) {
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 #[target_feature(enable = "avx2,fma")]
 pub fn lanes_com(
-    pub_0: &mut LANES_COM_PUB,
-    sec: &mut LANES_COM_SEC,
-    pp: &LANES_PP,
+    pub_0: &mut LanesPublicCommitment,
+    sec: &mut LanesSecretCommitment,
+    pp: &LanesPublicParams,
     m: &[i64; 192],
-    ctx: &mut aes256ctr_ctx,
+    ctx: &mut Aes256Ctr,
 ) {
-    let mut r_ntt: [LANES_Rqhat; 22] = [LANES_Rqhat { poly: [0; 128] }; 22];
+    let mut r_ntt: [LanesRqhat; 22] = [LanesRqhat { poly: [0; 128] }; 22];
     for i in 0usize..22 {
         gaussian_sampler_s1(&mut sec.r[i].poly, ctx);
         for j in 0usize..128 {
             r_ntt[i as usize].poly[j as usize] = con_add(
-                sec.r[i as usize].poly[j as usize] as uint64_t,
+                sec.r[i as usize].poly[j as usize] as u64,
                 LANES_QHAT,
-            ) as int64_t;
+            ) as i64;
         }
         lanes_rqhat_ntt(&mut r_ntt[i]);
     }
     for i in 0usize..7 {
-        pub_0.t0[i] = lanes_rqhat_inner_product_B0(&pp.B0[i], &r_ntt, i);
+        pub_0.t0[i] = lanes_rqhat_inner_product_b0(&pp.B0[i], &r_ntt, i);
     }
     for i in 0usize..6 {
         pub_0.t[i] = lanes_rqhat_inner_product_nomodqhat_b(&pp.b[i], &r_ntt, i);
@@ -151,21 +156,21 @@ pub fn lanes_com(
                 .t[i as usize]
                 .poly[j
                 .wrapping_mul(
-                    (128 as ::core::ffi::c_int / 32 as ::core::ffi::c_int) as size_t,
+                    (128 as ::core::ffi::c_int / 32 as ::core::ffi::c_int) as usize,
                 ) as usize] = (pub_0
                 .t[i as usize]
                 .poly[j
                 .wrapping_mul(
-                    (128 as ::core::ffi::c_int / 32 as ::core::ffi::c_int) as size_t,
-                ) as usize] as uint64_t)
+                    (128 as ::core::ffi::c_int / 32 as ::core::ffi::c_int) as usize,
+                ) as usize] as u64)
                 .wrapping_add(
                     lanes_modqhat_plantard_convert(
                         con_add(
-                            m[32 * i + j] as uint64_t,
+                            m[32 * i + j] as u64,
                             LANES_QHAT,
                         ),
                     ),
-                ) as int64_t as int64_t;
+                ) as i64;
         }
         lanes_rqhat_modqhat(&mut pub_0.t[i]);
     }
@@ -174,33 +179,33 @@ pub fn lanes_com(
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 #[target_feature(enable = "avx2,fma")]
 pub fn lanes_prove(
-    out: &mut LANES_PROOF,
-    pp: &LANES_PP,
-    lanes_mp_prove: fn(LANES_MP_PROOF<'_>, LANES_MP_PROVE_IN<'_>),
-    ulp: &LANES_ULP<'_>,
-    com_sec: &LANES_COM_SEC,
+    out: &mut LanesProof,
+    pp: &LanesPublicParams,
+    lanes_mp_prove: fn(LanesMpProof<'_>, LanesMpProverInput<'_>),
+    ulp: &LanesUlp<'_>,
+    com_sec: &LanesSecretCommitment,
     m: &[i64; 192],
-    m_alpha1: size_t,
-    m_alpha2: size_t,
-    ctx: &mut aes256ctr_ctx,
+    m_alpha1: usize,
+    m_alpha2: usize,
+    ctx: &mut Aes256Ctr,
 ) {
     assert!(!ulp.A.is_empty() && ulp.A.len() == ulp.u.len());
     assert!(m_alpha1 <= m_alpha2 && m_alpha2 <= out.alpha.len());
-    let mut g: LANES_Rqhat = LANES_Rqhat { poly: [0; 128] };
-    let mut r_ntt: [LANES_Rqhat; 22] = [LANES_Rqhat { poly: [0; 128] }; 22];
-    let mut y: [LANES_Rqhat_16; 22] = [LANES_Rqhat_16 { poly: [0; 128] }; 22];
-    let mut y_ntt: [LANES_Rqhat; 22] = [LANES_Rqhat { poly: [0; 128] }; 22];
-    let mut b_y: [LANES_Rqhat; 6] = [LANES_Rqhat { poly: [0; 128] }; 6];
-    let mut l_phi: [int64_t; 192] = [0; 192];
-    g.poly[0 as ::core::ffi::c_int as usize] = 0 as int64_t;
+    let mut g: LanesRqhat = LanesRqhat { poly: [0; 128] };
+    let mut r_ntt: [LanesRqhat; 22] = [LanesRqhat { poly: [0; 128] }; 22];
+    let mut y: [LanesRqhat16; 22] = [LanesRqhat16 { poly: [0; 128] }; 22];
+    let mut y_ntt: [LanesRqhat; 22] = [LanesRqhat { poly: [0; 128] }; 22];
+    let mut b_y: [LanesRqhat; 6] = [LanesRqhat { poly: [0; 128] }; 6];
+    let mut l_phi: [i64; 192] = [0; 192];
+    g.poly[0 as ::core::ffi::c_int as usize] = 0 as i64;
     lanes_sampler_rqhat(&mut g.poly[1..], ctx);
     lanes_rqhat_ntt(&mut g);
     for i in 0usize..22 {
         for j in 0usize..128 {
             r_ntt[i as usize].poly[j as usize] = con_add(
-                com_sec.r[i as usize].poly[j as usize] as uint64_t,
+                com_sec.r[i as usize].poly[j as usize] as u64,
                 LANES_QHAT,
-            ) as int64_t;
+            ) as i64;
         }
         lanes_rqhat_ntt(&mut r_ntt[i]);
     }
@@ -210,19 +215,19 @@ pub fn lanes_prove(
         gaussian_sampler_s2(&mut y[i].poly, ctx);
         for j in 0usize..128 {
             y_ntt[i as usize].poly[j as usize] = con_add(
-                y[i as usize].poly[j as usize] as uint64_t,
+                y[i as usize].poly[j as usize] as u64,
                 LANES_QHAT,
-            ) as int64_t;
+            ) as i64;
         }
         lanes_rqhat_ntt(&mut y_ntt[i]);
     }
     for i in 0usize..7 {
-        out.w[i] = lanes_rqhat_inner_product_B0(&pp.B0[i], &y_ntt, i);
+        out.w[i] = lanes_rqhat_inner_product_b0(&pp.B0[i], &y_ntt, i);
     }
     for i in 0usize..6 {
         b_y[i] = lanes_rqhat_inner_product_b(&pp.b[i], &y_ntt, i);
     }
-    let mp_prove_in = LANES_MP_PROVE_IN {
+    let mp_prove_in = LanesMpProverInput {
         m,
         m_alpha1,
         m_alpha2,
@@ -232,7 +237,7 @@ pub fn lanes_prove(
         y_ntt: &y_ntt,
         b_y: &b_y,
     };
-    let mp_prove = LANES_MP_PROOF {
+    let mp_prove = LanesMpProof {
         tN: out.tN.last_chunk_mut().unwrap(),
         alpha: &mut out.alpha,
         v: &mut out.v,
@@ -244,88 +249,88 @@ pub fn lanes_prove(
         l_phi[i as usize] = lanes_modqhat_plantard(
             con_add(
                 ulp.A[0][i as usize]
-                    as uint64_t,
+                    as u64,
                 LANES_QHAT,
             ),
-            out.gamma[0] as uint64_t,
-        ) as int64_t;
+            out.gamma[0] as u64,
+        ) as i64;
         for j in 1..ulp.A.len() {
             l_phi[i as usize] = lanes_modqhat(
-                (l_phi[i as usize] as uint64_t)
+                (l_phi[i as usize] as u64)
                     .wrapping_add(
                         lanes_modqhat_plantard(
                             con_add(
-                                ulp.A[j][i as usize] as uint64_t,
+                                ulp.A[j][i as usize] as u64,
                                 LANES_QHAT,
                             ),
-                            out.gamma[j] as uint64_t,
+                            out.gamma[j] as u64,
                         ),
                     ),
-            ) as int64_t;
+            ) as i64;
         }
         l_phi[i as usize] = lanes_modqhat_plantard_convert(
-            (32 as int64_t * l_phi[i as usize]) as uint64_t,
-        ) as int64_t;
+            (32 as i64 * l_phi[i as usize]) as u64,
+        ) as i64;
     }
     for i in 0usize..128 {
         out.h.poly[i as usize] = g.poly[i as usize];
     }
     let mut u_gamma = lanes_modqhat_plantard(
         con_add(
-            ulp.u[0] as uint64_t,
+            ulp.u[0] as u64,
             LANES_QHAT,
         ),
-        out.gamma[0] as uint64_t,
-    ) as int64_t;
+        out.gamma[0] as u64,
+    ) as i64;
     for i in 1..ulp.A.len() {
         u_gamma = lanes_modqhat(
-            (u_gamma as uint64_t)
+            (u_gamma as u64)
                 .wrapping_add(
                     lanes_modqhat_plantard(
-                        con_add(ulp.u[i] as uint64_t, LANES_QHAT),
-                        out.gamma[i] as uint64_t,
+                        con_add(ulp.u[i] as u64, LANES_QHAT),
+                        out.gamma[i] as u64,
                     ),
                 ),
-        ) as int64_t;
+        ) as i64;
     }
-    let u_gamma = lanes_modqhat_plantard_convert(u_gamma as uint64_t) as int64_t;
+    let u_gamma = lanes_modqhat_plantard_convert(u_gamma as u64) as i64;
     for i in 0usize..32 {
-        let mut x: int64_t = lanes_modqhat_plantard(
-            l_phi[i as usize] as uint64_t,
+        let mut x: i64 = lanes_modqhat_plantard(
+            l_phi[i as usize] as u64,
             lanes_modqhat_plantard_convert(
-                con_add(m[i] as uint64_t, LANES_QHAT),
+                con_add(m[i] as u64, LANES_QHAT),
             ),
-        ) as int64_t;
+        ) as i64;
         for j in 1usize..6 {
-            x = (x as uint64_t)
+            x = (x as u64)
                 .wrapping_add(
                     lanes_modqhat_plantard(
-                        l_phi[j.wrapping_mul(32 as size_t).wrapping_add(i) as usize]
-                            as uint64_t,
+                        l_phi[j.wrapping_mul(32 as usize).wrapping_add(i) as usize]
+                            as u64,
                         lanes_modqhat_plantard_convert(
                             con_add(
-                                m[32 * j + i] as uint64_t,
+                                m[32 * j + i] as u64,
                                 LANES_QHAT,
                             ),
                         ),
                     ),
-                ) as int64_t as int64_t;
+                ) as i64;
         }
         out
             .h
             .poly[i
             .wrapping_mul(
-                (128 as ::core::ffi::c_int / 32 as ::core::ffi::c_int) as size_t,
+                (128 as ::core::ffi::c_int / 32 as ::core::ffi::c_int) as usize,
             ) as usize] = lanes_modqhat(
             ((out
                 .h
                 .poly[i
                 .wrapping_mul(
-                    (128 as ::core::ffi::c_int / 32 as ::core::ffi::c_int) as size_t,
-                ) as usize] + x) as uint64_t)
+                    (128 as ::core::ffi::c_int / 32 as ::core::ffi::c_int) as usize,
+                ) as usize] + x) as u64)
                 .wrapping_add(LANES_QHAT)
-                .wrapping_sub(u_gamma as uint64_t),
-        ) as int64_t;
+                .wrapping_sub(u_gamma as u64),
+        ) as i64;
     }
     out.v_prime = lanes_rqhat_inner_product_nomodqhat_b(&pp.b[6], &y_ntt, 6);
     for i in 0usize..6 {
@@ -335,28 +340,28 @@ pub fn lanes_prove(
                     .v_prime
                     .poly[j
                     .wrapping_mul(
-                        (128 as ::core::ffi::c_int / 32 as ::core::ffi::c_int) as size_t,
+                        (128 as ::core::ffi::c_int / 32 as ::core::ffi::c_int) as usize,
                     )
                     .wrapping_add(k) as usize] = (out
                     .v_prime
                     .poly[j
                     .wrapping_mul(
-                        (128 as ::core::ffi::c_int / 32 as ::core::ffi::c_int) as size_t,
+                        (128 as ::core::ffi::c_int / 32 as ::core::ffi::c_int) as usize,
                     )
-                    .wrapping_add(k) as usize] as uint64_t)
+                    .wrapping_add(k) as usize] as u64)
                     .wrapping_add(
                         lanes_modqhat_plantard(
-                            l_phi[i.wrapping_mul(32 as size_t).wrapping_add(j) as usize]
-                                as uint64_t,
+                            l_phi[i.wrapping_mul(32 as usize).wrapping_add(j) as usize]
+                                as u64,
                             b_y[i as usize]
                                 .poly[j
                                 .wrapping_mul(
                                     (128 as ::core::ffi::c_int / 32 as ::core::ffi::c_int)
-                                        as size_t,
+                                        as usize,
                                 )
-                                .wrapping_add(k) as usize] as uint64_t,
+                                .wrapping_add(k) as usize] as u64,
                         ),
-                    ) as int64_t as int64_t;
+                    ) as i64;
             }
         }
     }
@@ -369,13 +374,13 @@ pub fn lanes_prove(
 }
 const Z_NORM2_BOUND: u64 = 403_616_040;
 pub fn lanes_ver(
-    pp: &LANES_PP,
-    lanes_mp_ver: fn(&LANES_MP_VER<'_>) -> ::core::ffi::c_int,
-    ulp: &LANES_ULP<'_>,
-    com_pub: &LANES_COM_PUB,
-    pi: &LANES_PROOF,
-    m_alpha1: size_t,
-    m_alpha2: size_t,
+    pp: &LanesPublicParams,
+    lanes_mp_ver: fn(&LanesMpVerifierInput<'_>) -> ::core::ffi::c_int,
+    ulp: &LanesUlp<'_>,
+    com_pub: &LanesPublicCommitment,
+    pi: &LanesProof,
+    m_alpha1: usize,
+    m_alpha2: usize,
 ) -> ::core::ffi::c_int {
     if ulp.A.is_empty()
         || pi.gamma.len() != ulp.A.len()
@@ -385,53 +390,53 @@ pub fn lanes_ver(
     {
         return 0;
     }
-    let mut c_ntt: LANES_Rqhat = LANES_Rqhat { poly: [0; 128] };
-    let mut h_intt: LANES_Rqhat = LANES_Rqhat { poly: [0; 128] };
-    let mut l_phi: [int64_t; 192] = [0; 192];
-    let mut tau: LANES_Rqhat = LANES_Rqhat { poly: [0; 128] };
-    let mut v_prime_rhs: LANES_Rqhat = LANES_Rqhat { poly: [0; 128] };
-    let mut z_ntt: [LANES_Rqhat; 22] = [LANES_Rqhat { poly: [0; 128] }; 22];
-    let mut b_z: [LANES_Rqhat; 6] = [LANES_Rqhat { poly: [0; 128] }; 6];
-    let mut z_norm2: int64_t = 0 as int64_t;
+    let mut c_ntt: LanesRqhat = LanesRqhat { poly: [0; 128] };
+    let mut h_intt: LanesRqhat = LanesRqhat { poly: [0; 128] };
+    let mut l_phi: [i64; 192] = [0; 192];
+    let mut tau: LanesRqhat = LanesRqhat { poly: [0; 128] };
+    let mut v_prime_rhs: LanesRqhat = LanesRqhat { poly: [0; 128] };
+    let mut z_ntt: [LanesRqhat; 22] = [LanesRqhat { poly: [0; 128] }; 22];
+    let mut b_z: [LanesRqhat; 6] = [LanesRqhat { poly: [0; 128] }; 6];
+    let mut z_norm2: i64 = 0 as i64;
     for i in 0usize..22 {
         for j in 0usize..128 {
             z_norm2
                 += (pi.z[i as usize].poly[j as usize] as ::core::ffi::c_int
                     * pi.z[i as usize].poly[j as usize] as ::core::ffi::c_int)
-                    as int64_t;
+                    as i64;
         }
     }
-    if z_norm2 as uint64_t >= Z_NORM2_BOUND {
+    if z_norm2 as u64 >= Z_NORM2_BOUND {
         return 0 as ::core::ffi::c_int;
     }
     for i in 0usize..22 {
         for j in 0usize..128 {
             z_ntt[i as usize].poly[j as usize] = con_add(
-                pi.z[i as usize].poly[j as usize] as uint64_t,
+                pi.z[i as usize].poly[j as usize] as u64,
                 LANES_QHAT,
-            ) as int64_t;
+            ) as i64;
         }
         lanes_rqhat_ntt(&mut z_ntt[i]);
     }
     for i in 0usize..128 {
         c_ntt.poly[i as usize] = con_add(
-            pi.c.poly[i as usize] as uint64_t,
+            pi.c.poly[i as usize] as u64,
             LANES_QHAT,
-        ) as int64_t;
+        ) as i64;
     }
     lanes_rqhat_ntt(&mut c_ntt);
     for i in 0usize..7 {
-        let B0z = lanes_rqhat_inner_product_B0(&pp.B0[i], &z_ntt, i);
+        let b0_z = lanes_rqhat_inner_product_b0(&pp.B0[i], &z_ntt, i);
         let buf = lanes_rqhat_mul(&c_ntt, &com_pub.t0[i]);
         let buf = lanes_rqhat_add(&pi.w[i], &buf);
-        if check_rqhat_equal(&B0z, &buf) == 0 {
+        if check_rqhat_equal(&b0_z, &buf) == 0 {
             return 0 as ::core::ffi::c_int;
         }
     }
     for i in 0usize..6 {
         b_z[i] = lanes_rqhat_inner_product_b(&pp.b[i], &z_ntt, i);
     }
-    let mp_ver = LANES_MP_VER {
+    let mp_ver = LanesMpVerifierInput {
         t: &com_pub.t,
         tN: pi.tN.last_chunk().unwrap(),
         alpha: &pi.alpha,
@@ -457,57 +462,57 @@ pub fn lanes_ver(
         l_phi[i as usize] = lanes_modqhat_plantard(
             con_add(
                 ulp.A[0][i as usize]
-                    as uint64_t,
+                    as u64,
                 LANES_QHAT,
             ),
-            pi.gamma[0] as uint64_t,
-        ) as int64_t;
+            pi.gamma[0] as u64,
+        ) as i64;
         for j in 1..ulp.A.len() {
             l_phi[i as usize] = lanes_modqhat(
-                (l_phi[i as usize] as uint64_t)
+                (l_phi[i as usize] as u64)
                     .wrapping_add(
                         lanes_modqhat_plantard(
                             con_add(
-                                ulp.A[j][i as usize] as uint64_t,
+                                ulp.A[j][i as usize] as u64,
                                 LANES_QHAT,
                             ),
-                            pi.gamma[j] as uint64_t,
+                            pi.gamma[j] as u64,
                         ),
                     ),
-            ) as int64_t;
+            ) as i64;
         }
         l_phi[i as usize] = lanes_modqhat_plantard_convert(
-            (32 as int64_t * l_phi[i as usize]) as uint64_t,
-        ) as int64_t;
+            (32 as i64 * l_phi[i as usize]) as u64,
+        ) as i64;
     }
     let mut u_gamma = lanes_modqhat_plantard(
         con_add(
-            ulp.u[0] as uint64_t,
+            ulp.u[0] as u64,
             LANES_QHAT,
         ),
-        pi.gamma[0] as uint64_t,
-    ) as int64_t;
+        pi.gamma[0] as u64,
+    ) as i64;
     for i in 1..ulp.A.len() {
         u_gamma = lanes_modqhat(
-            (u_gamma as uint64_t)
+            (u_gamma as u64)
                 .wrapping_add(
                     lanes_modqhat_plantard(
-                        con_add(ulp.u[i] as uint64_t, LANES_QHAT),
-                        pi.gamma[i] as uint64_t,
+                        con_add(ulp.u[i] as u64, LANES_QHAT),
+                        pi.gamma[i] as u64,
                     ),
                 ),
-        ) as int64_t;
+        ) as i64;
     }
-    let u_gamma = lanes_modqhat_plantard_convert(u_gamma as uint64_t) as int64_t;
+    let u_gamma = lanes_modqhat_plantard_convert(u_gamma as u64) as i64;
     for i in 0usize..128 {
-        tau.poly[i as usize] = 0 as int64_t;
+        tau.poly[i as usize] = 0 as i64;
     }
     for i in 0usize..32 {
         tau
             .poly[i
             .wrapping_mul(
-                (128 as ::core::ffi::c_int / 32 as ::core::ffi::c_int) as size_t,
-            ) as usize] = LANES_QHAT.wrapping_sub(u_gamma as uint64_t) as int64_t;
+                (128 as ::core::ffi::c_int / 32 as ::core::ffi::c_int) as usize,
+            ) as usize] = LANES_QHAT.wrapping_sub(u_gamma as u64) as i64;
     }
     for i in 0usize..6 {
         for j in 0usize..32 {
@@ -515,28 +520,28 @@ pub fn lanes_ver(
                 tau
                     .poly[j
                     .wrapping_mul(
-                        (128 as ::core::ffi::c_int / 32 as ::core::ffi::c_int) as size_t,
+                        (128 as ::core::ffi::c_int / 32 as ::core::ffi::c_int) as usize,
                     )
                     .wrapping_add(k) as usize] = (tau
                     .poly[j
                     .wrapping_mul(
-                        (128 as ::core::ffi::c_int / 32 as ::core::ffi::c_int) as size_t,
+                        (128 as ::core::ffi::c_int / 32 as ::core::ffi::c_int) as usize,
                     )
-                    .wrapping_add(k) as usize] as uint64_t)
+                    .wrapping_add(k) as usize] as u64)
                     .wrapping_add(
                         lanes_modqhat_plantard(
-                            l_phi[i.wrapping_mul(32 as size_t).wrapping_add(j) as usize]
-                                as uint64_t,
+                            l_phi[i.wrapping_mul(32 as usize).wrapping_add(j) as usize]
+                                as u64,
                             com_pub
                                 .t[i as usize]
                                 .poly[j
                                 .wrapping_mul(
                                     (128 as ::core::ffi::c_int / 32 as ::core::ffi::c_int)
-                                        as size_t,
+                                        as usize,
                                 )
-                                .wrapping_add(k) as usize] as uint64_t,
+                                .wrapping_add(k) as usize] as u64,
                         ),
-                    ) as int64_t as int64_t;
+                    ) as i64;
             }
         }
     }
@@ -547,27 +552,27 @@ pub fn lanes_ver(
                 v_prime_lhs
                     .poly[j
                     .wrapping_mul(
-                        (128 as ::core::ffi::c_int / 32 as ::core::ffi::c_int) as size_t,
+                        (128 as ::core::ffi::c_int / 32 as ::core::ffi::c_int) as usize,
                     )
                     .wrapping_add(k) as usize] = (v_prime_lhs
                     .poly[j
                     .wrapping_mul(
-                        (128 as ::core::ffi::c_int / 32 as ::core::ffi::c_int) as size_t,
+                        (128 as ::core::ffi::c_int / 32 as ::core::ffi::c_int) as usize,
                     )
-                    .wrapping_add(k) as usize] as uint64_t)
+                    .wrapping_add(k) as usize] as u64)
                     .wrapping_add(
                         lanes_modqhat_plantard(
-                            l_phi[i.wrapping_mul(32 as size_t).wrapping_add(j) as usize]
-                                as uint64_t,
+                            l_phi[i.wrapping_mul(32 as usize).wrapping_add(j) as usize]
+                                as u64,
                             b_z[i as usize]
                                 .poly[j
                                 .wrapping_mul(
                                     (128 as ::core::ffi::c_int / 32 as ::core::ffi::c_int)
-                                        as size_t,
+                                        as usize,
                                 )
-                                .wrapping_add(k) as usize] as uint64_t,
+                                .wrapping_add(k) as usize] as u64,
                         ),
-                    ) as int64_t as int64_t;
+                    ) as i64;
             }
         }
     }
@@ -576,10 +581,10 @@ pub fn lanes_ver(
         v_prime_rhs.poly[i as usize] = lanes_modqhat(
             ((tau.poly[i as usize]
                 + pi.tN[0 as ::core::ffi::c_int as usize].poly[i as usize])
-                as uint64_t)
+                as u64)
                 .wrapping_add(LANES_QHAT)
-                .wrapping_sub(pi.h.poly[i as usize] as uint64_t),
-        ) as int64_t;
+                .wrapping_sub(pi.h.poly[i as usize] as u64),
+        ) as i64;
     }
     v_prime_rhs = lanes_rqhat_mul(&c_ntt, &v_prime_rhs);
     v_prime_rhs = lanes_rqhat_add(&pi.v_prime, &v_prime_rhs);

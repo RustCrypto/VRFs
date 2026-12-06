@@ -1,21 +1,20 @@
 use super::{LANES_QHAT, lanes_rqhat::lanes_modqhat};
 use crate::prg::aes256ctr::aes_reader;
 
-pub use super::lanes_rqhat::{LANES_Rqhat, LANES_Rqhat_16};
+pub use super::lanes_rqhat::{LanesRqhat, LanesRqhat16};
 
-pub use crate::prg::aes256ctr::Aes256Ctr as aes256ctr_ctx;
+pub use crate::prg::aes256ctr::Aes256Ctr;
 
-pub type size_t = usize;
-pub type uint8_t = u8;
-pub type int16_t = i16;
-pub type uint32_t = u32;
-pub type int64_t = i64;
-pub type uint64_t = u64;
+#[doc(hidden)]
+pub use crate::compat::{
+    LANES_Rqhat, LANES_Rqhat_16, aes256ctr_ctx, int16_t, int64_t, size_t, uint8_t, uint32_t,
+    uint64_t,
+};
 
 // Largest multiple of qhat in the 32-bit draw range (exclusive limit).
 const ZZQHAT_LIMIT: u64 = (1u64 << 32) / LANES_QHAT * LANES_QHAT;
 
-fn sample_coefficients<'a>(out: impl Iterator<Item = &'a mut i64>, ctx: &mut aes256ctr_ctx) {
+fn sample_coefficients<'a>(out: impl Iterator<Item = &'a mut i64>, ctx: &mut Aes256Ctr) {
     let mut read = aes_reader(ctx);
     for coeff in out {
         loop {
@@ -30,15 +29,15 @@ fn sample_coefficients<'a>(out: impl Iterator<Item = &'a mut i64>, ctx: &mut aes
     }
 }
 
-pub fn lanes_sampler_rqhat(out: &mut [i64], ctx: &mut aes256ctr_ctx) {
+pub fn lanes_sampler_rqhat(out: &mut [i64], ctx: &mut Aes256Ctr) {
     sample_coefficients(out.iter_mut(), ctx);
 }
 
-pub fn lanes_sampler_rqhat_1d(out: &mut [LANES_Rqhat], ctx: &mut aes256ctr_ctx) {
+pub fn lanes_sampler_rqhat_1d(out: &mut [LanesRqhat], ctx: &mut Aes256Ctr) {
     sample_coefficients(out.iter_mut().flat_map(|p| &mut p.poly), ctx);
 }
 
-pub fn lanes_sampler_c(out: &mut LANES_Rqhat_16, ctx: &mut aes256ctr_ctx) {
+pub fn lanes_sampler_c(out: &mut LanesRqhat16, ctx: &mut Aes256Ctr) {
     out.poly.fill(0);
     let mut read = aes_reader(ctx);
     let mut bytes = [0; 8];

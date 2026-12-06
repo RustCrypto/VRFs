@@ -2,8 +2,8 @@
 
 use lav_vrf::{
     lav::lav::{
-        LANES_PLUS_Rq, LANES_PLUS_Rq_CRT, LANES_PP, LANES_Rqhat, LAV_PK, LAV_PP, LAV_SK, LAV_VRF,
-        lav_keygen, lav_paramgen, lav_verify,
+        LanesPlusRq, LanesPlusRqCrt, LanesPublicParams, LanesRqhat, LavOutput, LavPublicKey,
+        LavPublicParams, LavSecretKey, lav_keygen, lav_paramgen, lav_verify,
     },
     prg::aes256ctr::Aes256Ctr,
 };
@@ -12,8 +12,8 @@ use std::{collections::BTreeMap, fmt::Debug, slice, str::FromStr};
 const LAV_L: usize = 40;
 const LAV_N: usize = 48;
 const GAMMA_LEN: usize = 2 * 32;
-const EMPTY_PK: LAV_PK = LAV_PK {
-    t: [LANES_PLUS_Rq { poly: [0; 32] }; LAV_N],
+const EMPTY_PK: LavPublicKey = LavPublicKey {
+    t: [LanesPlusRq { poly: [0; 32] }; LAV_N],
 };
 
 #[derive(Clone, Copy)]
@@ -69,29 +69,29 @@ impl Kat {
         Aes256Ctr::new(&seed, 0)
     }
 
-    fn parameters(&self) -> Box<[LAV_PP]> {
-        const POLY: LANES_Rqhat = LANES_Rqhat { poly: [0; 128] };
-        const CRT: LANES_PLUS_Rq_CRT = LANES_PLUS_Rq_CRT {
+    fn parameters(&self) -> Box<[LavPublicParams]> {
+        const POLY: LanesRqhat = LanesRqhat { poly: [0; 128] };
+        const CRT: LanesPlusRqCrt = LanesPlusRqCrt {
             poly_q0: [0; 32],
             poly_p: [0; 32],
         };
-        static EMPTY: LAV_PP = LAV_PP {
-            pp_prime: LANES_PP {
+        static EMPTY: LavPublicParams = LavPublicParams {
+            pp_prime: LanesPublicParams {
                 B0: [[POLY; 22]; 7],
                 b: [[POLY; 22]; 9],
             },
             A_crt: [[CRT; LAV_L]; LAV_N],
         };
         // Copy directly to the heap without a full parameter set on the test thread's stack.
-        let mut pp = Box::<[LAV_PP]>::from(slice::from_ref(&EMPTY));
+        let mut pp = Box::<[LavPublicParams]>::from(slice::from_ref(&EMPTY));
         lav_paramgen(&mut pp[0], &mut self.rng("param_seed"));
         pp
     }
 
-    fn keypair(&self, pp: &LAV_PP) -> (LAV_PK, LAV_SK) {
+    fn keypair(&self, pp: &LavPublicParams) -> (LavPublicKey, LavSecretKey) {
         let mut pk = EMPTY_PK;
-        let mut sk = LAV_SK {
-            s: [LANES_PLUS_Rq::default(); LAV_L],
+        let mut sk = LavSecretKey {
+            s: [LanesPlusRq::default(); LAV_L],
         };
         lav_keygen(&mut pk, &mut sk, pp, &mut self.rng("key_seed"));
         (pk, sk)
@@ -121,11 +121,11 @@ impl Kat {
         );
     }
 
-    fn public_key(&self, pk: &mut LAV_PK) {
+    fn public_key(&self, pk: &mut LavPublicKey) {
         self.coefficients("pk.t", pk.t.iter_mut().flat_map(|p| &mut p.poly));
     }
 
-    fn output(&self, out: &mut LAV_VRF) {
+    fn output(&self, out: &mut LavOutput) {
         macro_rules! polys {
             ($name:literal, $polys:expr) => {
                 self.coefficients($name, $polys.iter_mut().flat_map(|p| &mut p.poly))
@@ -186,7 +186,7 @@ fn evaluate() {
     let supported = is_x86_feature_detected!("avx2")
         && is_x86_feature_detected!("fma")
         && is_x86_feature_detected!("sse4.1");
-    let mut out = LAV_VRF::default();
+    let mut out = LavOutput::default();
     out.v.poly.fill(-1);
     out.sigma.pi.lanes_proof.gamma.push(-1);
     for kat in vectors(Mode::Compare) {
@@ -226,13 +226,13 @@ fn verify_reference_proofs() {
         let pp = &kat.parameters()[0];
         let mut pk = EMPTY_PK;
         kat.public_key(&mut pk);
-        let mut out = LAV_VRF::default();
-        out.sigma.pi.z.resize(LAV_L, LANES_PLUS_Rq::default());
+        let mut out = LavOutput::default();
+        out.sigma.pi.z.resize(LAV_L, LanesPlusRq::default());
         out.sigma.pi.lanes_proof.gamma.resize(GAMMA_LEN, 0);
         kat.output(&mut out);
 
-        let verify_proof = |msg: &[u8], out: &LAV_VRF| lav_verify(pp, &pk, msg, out);
-        let verify = |name: &str, msg: &[u8], out: &LAV_VRF| {
+        let verify_proof = |msg: &[u8], out: &LavOutput| lav_verify(pp, &pk, msg, out);
+        let verify = |name: &str, msg: &[u8], out: &LavOutput| {
             let expected = kat.fields[name].parse::<i32>().unwrap();
             let actual = verify_proof(msg, out);
             assert_eq!(actual, expected, "KAT {} {name}", kat.count);
@@ -255,7 +255,11 @@ fn verify_reference_proofs() {
 
         let last_gamma = out.sigma.pi.lanes_proof.gamma.pop().unwrap();
         assert_eq!(verify_proof(&msg, &out), 0);
-        out.sigma.pi.lanes_proof.gamma.extend([last_gamma, last_gamma]);
+        out.sigma
+            .pi
+            .lanes_proof
+            .gamma
+            .extend([last_gamma, last_gamma]);
         assert_eq!(verify_proof(&msg, &out), 0);
     }
 }
