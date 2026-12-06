@@ -1,5 +1,12 @@
 use shake::{ExtendableOutput, Shake256};
 
+use super::lanes_plus_rq::{
+    lanes_plus_r_add, lanes_plus_r_mul, lanes_plus_rq_crt_add, lanes_plus_rq_crt_add_nomodq,
+    lanes_plus_rq_crt_inner_product_nomodq, lanes_plus_rq_crt_mul, lanes_plus_rq_crt_sub,
+    lanes_plus_rq_to_crt,
+};
+
+pub use super::lanes_plus_rq::{LANES_PLUS_Rq, LANES_PLUS_Rq_CRT};
 pub use crate::prg::aes256ctr::Aes256Ctr as aes256ctr_ctx;
 
 unsafe extern "C" {
@@ -38,43 +45,6 @@ unsafe extern "C" {
         m_alpha1: size_t,
         m_alpha2: size_t,
     ) -> ::core::ffi::c_int;
-    fn lanes_plus_rq_crt_mul(
-        out: *mut LANES_PLUS_Rq_CRT,
-        a: *const LANES_PLUS_Rq_CRT,
-        b: *const LANES_PLUS_Rq_CRT,
-    );
-    fn lanes_plus_rq_crt_add_nomodq(
-        out: *mut LANES_PLUS_Rq_CRT,
-        a: *const LANES_PLUS_Rq_CRT,
-        b: *const LANES_PLUS_Rq_CRT,
-    );
-    fn lanes_plus_rq_crt_add(
-        out: *mut LANES_PLUS_Rq_CRT,
-        a: *const LANES_PLUS_Rq_CRT,
-        b: *const LANES_PLUS_Rq_CRT,
-    );
-    fn lanes_plus_rq_crt_sub(
-        out: *mut LANES_PLUS_Rq_CRT,
-        a: *const LANES_PLUS_Rq_CRT,
-        b: *const LANES_PLUS_Rq_CRT,
-    );
-    fn lanes_plus_rq_crt_inner_product_nomodq(
-        out: *mut LANES_PLUS_Rq_CRT,
-        a: *const LANES_PLUS_Rq_CRT,
-        b: *const LANES_PLUS_Rq_CRT,
-        len: size_t,
-    );
-    fn lanes_plus_rq_to_crt(out: *mut LANES_PLUS_Rq_CRT, in_0: *const LANES_PLUS_Rq);
-    fn lanes_plus_r_mul(
-        out: *mut LANES_PLUS_Rq,
-        a: *const LANES_PLUS_Rq,
-        b: *const LANES_PLUS_Rq,
-    );
-    fn lanes_plus_r_add(
-        out: *mut LANES_PLUS_Rq,
-        a: *const LANES_PLUS_Rq,
-        b: *const LANES_PLUS_Rq,
-    );
     fn gaussian_sampler_phieta_m(
         sample: *mut int64_t,
         slen: uint32_t,
@@ -144,17 +114,6 @@ pub struct LANES_PROOF {
     pub v_prime: LANES_Rqhat,
     pub c: LANES_Rqhat_16,
     pub z: [LANES_Rqhat_16; 22],
-}
-#[derive(Copy, Clone)]
-#[repr(C)]
-pub struct LANES_PLUS_Rq {
-    pub poly: [int64_t; 32],
-}
-#[derive(Copy, Clone)]
-#[repr(C)]
-pub struct LANES_PLUS_Rq_CRT {
-    pub poly_q0: [int32_t; 32],
-    pub poly_p: [int64_t; 32],
 }
 pub type LANES_PLUS_PP = LANES_PP;
 pub type LANES_PLUS_COM_PUB = LANES_COM_PUB;

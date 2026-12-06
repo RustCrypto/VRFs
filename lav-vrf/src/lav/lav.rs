@@ -1,46 +1,14 @@
+use crate::lanes_plus::lanes_plus_rq::{
+    lanes_plus_crt_to_rounding, lanes_plus_crt_to_rq, lanes_plus_rounding_mulq0_to_crt,
+    lanes_plus_rq_crt_inner_product_nomodq, lanes_plus_rq_crt_inner_product_nomodq_ntt,
+    lanes_plus_rq_crt_inner_product_ntt, lanes_plus_rq_crt_mul_ntt, lanes_plus_rq_crt_sub,
+    lanes_plus_rq_to_crt, rp_intt, rp_ntt,
+};
+
+pub use crate::lanes_plus::lanes_plus_rq::{LANES_PLUS_Rq, LANES_PLUS_Rq_CRT};
 pub use crate::prg::aes256ctr::Aes256Ctr as aes256ctr_ctx;
 
 unsafe extern "C" {
-    fn lanes_plus_rq_crt_sub(
-        out: *mut LANES_PLUS_Rq_CRT,
-        a: *const LANES_PLUS_Rq_CRT,
-        b: *const LANES_PLUS_Rq_CRT,
-    );
-    fn lanes_plus_rq_crt_inner_product_nomodq(
-        out: *mut LANES_PLUS_Rq_CRT,
-        a: *const LANES_PLUS_Rq_CRT,
-        b: *const LANES_PLUS_Rq_CRT,
-        len: size_t,
-    );
-    fn lanes_plus_rq_to_crt(out: *mut LANES_PLUS_Rq_CRT, in_0: *const LANES_PLUS_Rq);
-    fn lanes_plus_crt_to_rq(out: *mut LANES_PLUS_Rq, in_0: *const LANES_PLUS_Rq_CRT);
-    fn lanes_plus_crt_to_rounding(
-        out: *mut LANES_PLUS_Rq,
-        in_0: *const LANES_PLUS_Rq_CRT,
-    );
-    fn lanes_plus_rounding_mulq0_to_crt(
-        out: *mut LANES_PLUS_Rq_CRT,
-        in_0: *const LANES_PLUS_Rq,
-    );
-    fn rp_ntt(a: *mut int64_t);
-    fn rp_intt(a: *mut int64_t);
-    fn lanes_plus_rq_crt_mul_ntt(
-        out: *mut LANES_PLUS_Rq_CRT,
-        a: *const LANES_PLUS_Rq_CRT,
-        b: *const LANES_PLUS_Rq_CRT,
-    );
-    fn lanes_plus_rq_crt_inner_product_nomodq_ntt(
-        out: *mut LANES_PLUS_Rq_CRT,
-        a: *const LANES_PLUS_Rq_CRT,
-        b: *const LANES_PLUS_Rq_CRT,
-        len: size_t,
-    );
-    fn lanes_plus_rq_crt_inner_product_ntt(
-        out: *mut LANES_PLUS_Rq_CRT,
-        a: *const LANES_PLUS_Rq_CRT,
-        b: *const LANES_PLUS_Rq_CRT,
-        len: size_t,
-    );
     fn r_gen(pp: *mut R_PP, ctx: *mut aes256ctr_ctx);
     fn r_prove(
         out: *mut R_PROOF,
@@ -112,17 +80,6 @@ pub struct LANES_PROOF {
     pub v_prime: LANES_Rqhat,
     pub c: LANES_Rqhat_16,
     pub z: [LANES_Rqhat_16; 22],
-}
-#[derive(Copy, Clone)]
-#[repr(C)]
-pub struct LANES_PLUS_Rq {
-    pub poly: [int64_t; 32],
-}
-#[derive(Copy, Clone)]
-#[repr(C)]
-pub struct LANES_PLUS_Rq_CRT {
-    pub poly_q0: [int32_t; 32],
-    pub poly_p: [int64_t; 32],
 }
 pub type LANES_PLUS_PP = LANES_PP;
 pub type LANES_PLUS_COM_PUB = LANES_COM_PUB;
