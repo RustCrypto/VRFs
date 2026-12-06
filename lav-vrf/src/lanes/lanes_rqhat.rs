@@ -1,11 +1,5 @@
 use super::LANES_QHAT;
 
-#[doc(hidden)]
-pub use crate::compat::{
-    LANES_Rqhat, LANES_Rqhat_16, int16_t, int64_t, lanes_rqhat_inner_product_B0,
-    lanes_rqhat_inner_product_nomodqhat_B0, size_t, uint64_t,
-};
-
 #[derive(Copy, Clone)]
 #[repr(C)]
 pub struct LanesRqhat {
@@ -564,6 +558,7 @@ pub fn lanes_rqhat_inner_product_b(
     lanes_rqhat_modqhat(&mut sum);
     sum
 }
+#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 pub fn lanes_r_pspm(
     u: &mut LanesRqhat16,
     c: &LanesRqhat16,
@@ -849,6 +844,7 @@ pub fn lanes_r_pspm(
             as i16;
     }
 }
+#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 pub fn lanes_r_add_assign(a: &mut LanesRqhat16, b: &LanesRqhat16) {
     for (x, y) in a.poly.iter_mut().zip(&b.poly) {
         *x = x.wrapping_add(*y);

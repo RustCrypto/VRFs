@@ -1,6 +1,6 @@
 //! Exercise the shared CRT arithmetic on every supported architecture.
 
-use lav_vrf::lanes_plus::lanes_plus_rq::{
+use crate::lanes_plus::lanes_plus_rq::{
     LanesPlusRq, LanesPlusRqCrt, lanes_plus_crt_to_rounding, lanes_plus_crt_to_rq,
     lanes_plus_rq_crt_inner_product_nomodq, lanes_plus_rq_crt_inner_product_nomodq_ntt,
     lanes_plus_rq_to_crt,

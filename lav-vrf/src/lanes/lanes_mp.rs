@@ -3,24 +3,21 @@ use super::LANES_QHAT;
 pub use super::lanes_rqhat::LanesRqhat;
 use super::lanes_rqhat::{
     lanes_rqhat_add, lanes_rqhat_add_assign_nomodqhat, lanes_rqhat_inner_product_nomodqhat_b,
-    lanes_rqhat_modqhat, lanes_rqhat_mul, lanes_rqhat_sub,
+    lanes_rqhat_mul, lanes_rqhat_sub,
 };
-use super::lanes_sampler::lanes_sampler_rqhat_1d;
+#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+use super::{lanes_rqhat::lanes_rqhat_modqhat, lanes_sampler::lanes_sampler_rqhat_1d};
+#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+use crate::prg::aes256ctr::Aes256Ctr;
 
-pub use crate::prg::aes256ctr::Aes256Ctr;
-
-#[doc(hidden)]
-pub use crate::compat::{
-    LANES_MP_PROOF, LANES_MP_PROVE_IN, LANES_MP_VER, LANES_Rqhat, aes256ctr_ctx, int64_t, size_t,
-    uint64_t,
-};
-
+#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 #[expect(non_snake_case, reason = "tN names the proof component in the reference vectors")]
 pub struct LanesMpProof<'a> {
     pub tN: &'a mut [LanesRqhat; 2],
     pub alpha: &'a mut [LanesRqhat; 6],
     pub v: &'a mut LanesRqhat,
 }
+#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 pub struct LanesMpProverInput<'a> {
     pub m: &'a [i64; 192],
     pub m_alpha1: usize,
@@ -76,6 +73,7 @@ fn lanes_modqhat_plantard_const(a: u64, b: u64) -> u64 {
 fn lanes_modqhat(a: u64) -> u64 {
     return lanes_modqhat_plantard_const(a, 274861388769 as u64);
 }
+#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 pub fn lanes_mp_prove(out: LanesMpProof<'_>, input: LanesMpProverInput<'_>) {
     assert!(input.m_alpha1 <= input.m_alpha2 && input.m_alpha2 <= out.alpha.len());
     let mut alpha_b_y: [LanesRqhat; 6] = [LanesRqhat { poly: [0; 128] }; 6];

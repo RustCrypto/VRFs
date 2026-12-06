@@ -1,4 +1,4 @@
-use lav_vrf::lanes::{
+use crate::lanes::{
     lanes::{LanesProof, LanesPublicCommitment, LanesPublicParams, LanesUlp, lanes_ver},
     lanes_rqhat::{LanesRqhat, lanes_rqhat_intt, lanes_rqhat_mul, lanes_rqhat_ntt},
 };
@@ -24,8 +24,8 @@ fn rqhat_square_wraps_modulo_x128_plus_one() {
 fn verifier_rejects_inconsistent_dimensions() {
     const ZERO: LanesRqhat = LanesRqhat { poly: [0; 128] };
     let pp = &LanesPublicParams {
-        B0: [[ZERO; 22]; 7],
-        b: [[ZERO; 22]; 9],
+        B0: Box::new([[ZERO; 22]; 7]),
+        b: Box::new([[ZERO; 22]; 9]),
     };
     let proof = LanesProof {
         gamma: vec![0],

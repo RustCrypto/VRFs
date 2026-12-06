@@ -9,6 +9,7 @@ use super::{
 };
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 use super::{
+    lanes_mp::{LanesMpProof, LanesMpProverInput},
     lanes_rqhat::{lanes_r_add_assign, lanes_r_pspm},
     lanes_sampler::{lanes_sampler_c, lanes_sampler_rqhat},
 };
@@ -16,24 +17,15 @@ use super::{
 use crate::prg::gaussian_avx::{gaussian_sampler_s1, gaussian_sampler_s2};
 
 pub use super::{
-    lanes_mp::{LanesMpProof, LanesMpProverInput, LanesMpVerifierInput},
+    lanes_mp::LanesMpVerifierInput,
     lanes_rqhat::{LanesRqhat, LanesRqhat16},
 };
 pub use crate::prg::aes256ctr::Aes256Ctr;
 
-#[doc(hidden)]
-pub use crate::compat::{
-    LANES_COM_PUB, LANES_COM_SEC, LANES_MP_PROOF, LANES_MP_PROVE_IN, LANES_MP_VER, LANES_PP,
-    LANES_PROOF, LANES_Rqhat, LANES_Rqhat_16, LANES_ULP, aes256ctr_ctx, int16_t, int64_t, size_t,
-    uint32_t, uint64_t,
-};
-
-#[derive(Copy, Clone)]
-#[repr(C)]
 #[expect(non_snake_case, reason = "B0 names the LANES commitment matrix")]
 pub struct LanesPublicParams {
-    pub B0: [[LanesRqhat; 22]; 7],
-    pub b: [[LanesRqhat; 22]; 9],
+    pub B0: Box<[[LanesRqhat; 22]; 7]>,
+    pub b: Box<[[LanesRqhat; 22]; 9]>,
 }
 #[derive(Copy, Clone, Default)]
 #[repr(C)]
@@ -41,6 +33,7 @@ pub struct LanesPublicCommitment {
     pub t0: [LanesRqhat; 7],
     pub t: [LanesRqhat; 6],
 }
+#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 #[derive(Copy, Clone)]
 #[repr(C)]
 pub struct LanesSecretCommitment {

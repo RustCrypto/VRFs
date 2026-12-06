@@ -27,17 +27,61 @@ computation using the public key. The construction is described in
 VRFs*][paper] by Muhammed F. Esgin, Ron Steinfeld, Dongxi Liu, and Sushmita Ruj
 (CRYPTO 2023).
 
+## Parameter set
+
+`Lav` implements the parameter set in Raymond K. Zhao's [reference C source
+at `6d8a10c`][reference]. Section 6.5 of Esgin et al., ePrint 2022/141
+(September 1, 2023 revision), explains the choices. The C files pin the
+exact primes and bounds used for interoperability. [Paper, §6.5][parameters]
+
+| Component | Reference parameters | C source |
+| --- | --- | --- |
+| LaV | Secret rank ℓ = 40, public rank n = 48, rounding bits k = 26 | [lav.h][lav-header] |
+| Prover rejection | Maximum absolute low part = 33,523,200 | [lav.c][lav-bound] |
+| LANES+ ring | Degree d = 32, q₀ = 61, p = 2,281,701,377, q = q₀ · p | [lanes_plus_rq.h][ring-header] |
+| LANES | Degree d̂ = 128, q̂ = 67,112,897, n̂ = 6, ℓ̂ = 7, challenge weight = 44 | [lanes_rqhat.h][lanes-header] |
+
+`PublicParams<Lav>` holds the matrices sampled during setup for this set.
+Different public seeds give different matrices under the same parameters.
+The [canonical C generator and vectors][kat-commit] record separate seeds for
+setup, key generation, and proof generation. The Rust tests compare the keys,
+VRF values, proof coefficients, and verification decisions to those vectors.
+
+## Usage
+
+`Lav` selects the parameters used by the reference implementation. Generate a
+key with the RustCrypto `Generate` trait. Each call to `prove_with_rng` returns
+the VRF output and its proof.
+
+```rust
+use lav_vrf::{Generate, Lav, ProvingKey, rand_core::CryptoRng};
+
+fn evaluate(rng: &mut impl CryptoRng) -> Result<(), Box<dyn std::error::Error>> {
+    let key = ProvingKey::<Lav>::generate_from_rng(rng);
+    let (output, proof) = key.prove_with_rng(rng, b"message")?;
+    key.verifying_key().verify(b"message", &output, &proof)?;
+    Ok(())
+}
+```
+
+For keys that share a public setup, generate `PublicParams::<Lav>` once and
+call `params.generate_key_from_rng(rng)` for each key. Each call draws a fresh
+32-byte secret seed and reuses the expanded matrices. The public seed returned
+by `params.seed()` can be distributed to other participants, who can reconstruct
+the same setup with `PublicParams::from_seed`. The optional `getrandom` feature
+also enables `ProvingKey::<Lav>::generate()` using the operating system RNG.
+
 ## Status
 
 This crate is an experimental [C2Rust] translation of
-[Raymond K. Zhao's C implementation][reference]. The four LaV functions take
-references to parameters, keys, and outputs. Pass the message to `lav_eval` or
-`lav_verify` as a byte slice. Initialize an output with `LavOutput::default()`.
-The proof owns its buffers and can be reused across evaluations.
+[Raymond K. Zhao's C implementation][reference]. The `Proof` type holds the
+expanded proof checked by the reference vectors. The paper estimates 10.27 KB
+for the compact proof using commitment compression and entropy coding.
+[Paper, Eq. (12) and §6.5][parameters]
 
 The [known-answer tests][kats] check key generation and proof verification
 against the C implementation on 32-bit x86, x86-64, and AArch64. Proof generation
-is available on x86 and x86-64. `lav_eval` checks for AVX2, FMA, and SSE4.1 and
+is available on x86 and x86-64. `prove_with_rng` checks for AVX2, FMA, and SSE4.1 and
 returns `Err(UnsupportedCpu)` if a required feature is unavailable.
 
 ## Minimum Supported Rust Version
@@ -60,6 +104,12 @@ dual licensed as above, without any additional terms or conditions.
 [paper]: https://eprint.iacr.org/2022/141
 [C2Rust]: https://github.com/immunant/c2rust
 [reference]: https://gitlab.com/raykzhao/lav/-/tree/6d8a10c51cbedddbc315409a2308d48d874519cd
+[parameters]: https://opencryptology.org/2022/141/versions/20240114T061334Z.pdf#page=32
+[lav-header]: https://gitlab.com/raykzhao/lav/-/blob/6d8a10c51cbedddbc315409a2308d48d874519cd/lav/lav.h#L7-25
+[lav-bound]: https://gitlab.com/raykzhao/lav/-/blob/6d8a10c51cbedddbc315409a2308d48d874519cd/lav/lav.c#L103
+[ring-header]: https://gitlab.com/raykzhao/lav/-/blob/6d8a10c51cbedddbc315409a2308d48d874519cd/lanes_plus/lanes_plus_rq.h#L7-11
+[lanes-header]: https://gitlab.com/raykzhao/lav/-/blob/6d8a10c51cbedddbc315409a2308d48d874519cd/lanes/lanes_rqhat.h#L11-28
+[kat-commit]: https://github.com/tarcieri/lav/commit/64574f85c576679eb3216ca71079829b0ede2b11
 [kats]: https://github.com/RustCrypto/VRFs/tree/master/lav-vrf/tests/data
 [Apache-2.0]: https://github.com/RustCrypto/VRFs/blob/master/lav-vrf/LICENSE-APACHE
 [MIT]: https://github.com/RustCrypto/VRFs/blob/master/lav-vrf/LICENSE-MIT

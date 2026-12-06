@@ -10,7 +10,10 @@ use super::lanes_plus_rq::{
 use crate::lanes::lanes::{LanesMpVerifierInput, lanes_gen, lanes_ver};
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 use crate::{
-    lanes::lanes::{LanesMpProof, LanesMpProverInput, lanes_com, lanes_prove},
+    lanes::{
+        lanes::{LanesSecretCommitment, lanes_com, lanes_prove},
+        lanes_mp::{LanesMpProof, LanesMpProverInput},
+    },
     prg::gaussian_avx::{
         gaussian_sampler_phieta, gaussian_sampler_phieta_m, rej_phieta, rej_phieta_m,
     },
@@ -19,21 +22,13 @@ use shake::{ExtendableOutput, Shake256};
 
 pub use super::lanes_plus_rq::{LanesPlusRq, LanesPlusRqCrt};
 pub use crate::lanes::lanes::{
-    LanesProof, LanesPublicCommitment, LanesPublicParams, LanesRqhat, LanesRqhat16,
-    LanesSecretCommitment, LanesUlp,
+    LanesProof, LanesPublicCommitment, LanesPublicParams, LanesUlp,
 };
 pub use crate::prg::aes256ctr::Aes256Ctr;
 
-#[doc(hidden)]
-pub use crate::compat::{
-    LANES_COM_PUB, LANES_COM_SEC, LANES_PLUS_COM_PUB, LANES_PLUS_COM_SEC, LANES_PLUS_PP,
-    LANES_PLUS_PROOF, LANES_PLUS_RHO, LANES_PLUS_Rq, LANES_PLUS_Rq_CRT, LANES_PLUS_ULP, LANES_PP,
-    LANES_PROOF, LANES_Rqhat, LANES_Rqhat_16, LANES_ULP, aes256ctr_ctx, int8_t, int16_t, int32_t,
-    int64_t, size_t, uint8_t, uint32_t, uint64_t,
-};
-
 pub type LanesPlusPublicParams = LanesPublicParams;
 pub type LanesPlusPublicCommitment = LanesPublicCommitment;
+#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 #[derive(Copy, Clone)]
 pub struct LanesPlusSecretCommitment<'a> {
     pub lanes_com_sec: LanesSecretCommitment,
@@ -139,7 +134,7 @@ fn hash(
     rho_in: &[LanesPlusRqCrt],
 ) {
     let mut transcript = Vec::new();
-    for row in pp.B0.iter().chain(&pp.b) {
+    for row in pp.B0.iter().chain(pp.b.iter()) {
         for poly in row {
             for &coeff in &poly.poly {
                 store_32(&mut transcript, coeff as u32);

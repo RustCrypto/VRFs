@@ -1,103 +1,114 @@
-use super::LAV_L;
-use super::lav_sampler::{lav_sampler_g_crt, lav_sampler_rq_crt_1d, lav_sampler_ternary_1d};
-#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
-pub use super::x86::lav_eval;
+use super::{
+    lav_sampler::{lav_sampler_g_crt, lav_sampler_ternary_1d},
+    params::{Expanded, Lav, ParameterSet, PublicParams},
+};
+use crate::{Generate, InvalidProof, UnsupportedCpu};
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 use crate::{lanes_plus::lanes_plus_rq::lanes_plus_rq_crt_inner_product_nomodq, rounding::r_prove};
 use crate::{
-    lanes_plus::lanes_plus_rq::{
-        lanes_plus_crt_to_rounding, lanes_plus_crt_to_rq, lanes_plus_rounding_mulq0_to_crt,
-        lanes_plus_rq_crt_inner_product_nomodq_ntt, lanes_plus_rq_crt_inner_product_ntt,
-        lanes_plus_rq_crt_mul_ntt, lanes_plus_rq_crt_sub_assign, lanes_plus_rq_to_crt, rp_intt,
-        rp_ntt,
-    },
-    rounding::{r_gen, r_ver},
-};
-
-pub use crate::{
-    lanes::lanes::{
-        LanesProof, LanesPublicCommitment, LanesPublicParams, LanesRqhat, LanesRqhat16,
-    },
     lanes_plus::{
-        lanes_plus::{
-            LanesPlusProof, LanesPlusPublicCommitment, LanesPlusPublicParams, LanesPlusRho,
+        lanes_plus::LanesPlusRho,
+        lanes_plus_rq::{
+            LanesPlusRq, LanesPlusRqCrt, lanes_plus_crt_to_rounding, lanes_plus_crt_to_rq,
+            lanes_plus_rounding_mulq0_to_crt, lanes_plus_rq_crt_inner_product_nomodq_ntt,
+            lanes_plus_rq_crt_inner_product_ntt, lanes_plus_rq_crt_mul_ntt,
+            lanes_plus_rq_crt_sub_assign, lanes_plus_rq_to_crt, rp_intt, rp_ntt,
         },
-        lanes_plus_rq::{LanesPlusRq, LanesPlusRqCrt},
     },
     prg::aes256ctr::Aes256Ctr,
-    rounding::{RoundingProof, RoundingPublicParams, RoundingUlp},
+    rounding::{RoundingProof, RoundingUlp, r_ver},
+};
+use core::marker::PhantomData;
+use crypto_common::{
+    array::{Array, ArraySize},
+    rand_core::{CryptoRng, TryCryptoRng},
+    typenum::Unsigned,
 };
 
-#[doc(hidden)]
-pub use crate::compat::{
-    LANES_COM_PUB, LANES_PLUS_COM_PUB, LANES_PLUS_PP, LANES_PLUS_PROOF, LANES_PLUS_RHO,
-    LANES_PLUS_Rq, LANES_PLUS_Rq_CRT, LANES_PP, LANES_PROOF, LANES_Rqhat, LANES_Rqhat_16, LAV_PK,
-    LAV_PP, LAV_SK, LAV_VRF, R_PP, R_PROOF, R_ULP, aes256ctr_ctx, int16_t, int32_t, int64_t,
-    size_t, uint16_t, uint64_t,
-};
-
-const LAV_N: usize = 48;
-const LAV_K: u32 = 26;
-const RHO_LEN: usize = 2 * LAV_N * 32;
-
-#[derive(Copy, Clone)]
-#[repr(C)]
-#[expect(non_snake_case, reason = "A_crt names the public matrix A in CRT form")]
-pub struct LavPublicParams {
-    pub pp_prime: RoundingPublicParams,
-    pub A_crt: [[LanesPlusRqCrt; LAV_L]; LAV_N],
-}
-#[derive(Copy, Clone)]
-#[repr(C)]
-pub struct LavSecretKey {
-    pub s: [LanesPlusRq; LAV_L],
-}
-#[derive(Copy, Clone)]
-#[repr(C)]
-pub struct LavPublicKey {
-    pub t: [LanesPlusRq; LAV_N],
-}
-/// A LaV output and its proof. The proof owns its coefficient buffers.
-#[derive(Clone, Default)]
-pub struct LavOutput {
-    pub v: LanesPlusRq,
-    pub sigma: RoundingProof,
+/// A LaV proving key and its corresponding verifying key.
+pub struct ProvingKey<P: ParameterSet = Lav> {
+    s: Array<LanesPlusRq, P::L>,
+    verifying_key: VerifyingKey<P>,
 }
 
-/// Generates the LaV public parameters.
-pub fn lav_paramgen(pp: &mut LavPublicParams, ctx: &mut Aes256Ctr) {
-    r_gen(&mut pp.pp_prime, ctx);
-    for row in &mut pp.A_crt {
-        lav_sampler_rq_crt_1d(row, ctx);
+impl<P: ParameterSet> ProvingKey<P> {
+    /// Derive a proving key from a secret, uniformly random 32-byte seed under `params`.
+    pub fn from_seed(params: &PublicParams<P>, seed: &[u8; 32]) -> Self {
+        let mut key = Self {
+            s: Array::default(),
+            verifying_key: VerifyingKey {
+                params: params.clone(),
+                t: Array::default(),
+            },
+        };
+        lav_sampler_ternary_1d(&mut key.s, &mut Aes256Ctr::new(seed, 0));
+        let mut s_ntt = Array::default();
+        to_crt_ntt(&mut s_ntt, &key.s);
+        for (dst, row) in key.verifying_key.t.iter_mut().zip(&params.0.a_crt) {
+            let mut product = LanesPlusRqCrt::default();
+            lanes_plus_rq_crt_inner_product_ntt(&mut product, row, &s_ntt);
+            rp_intt(&mut product.poly_p);
+            lanes_plus_crt_to_rounding(dst, &product);
+        }
+        key
+    }
+
+    /// Borrow the verifying key corresponding to this proving key.
+    pub fn verifying_key(&self) -> &VerifyingKey<P> {
+        &self.verifying_key
+    }
+
+    /// Evaluate the VRF on `msg`, using fresh randomness for the proof.
+    ///
+    /// # Errors
+    /// Returns [`UnsupportedCpu`] before reading from `rng` if this CPU lacks
+    /// the required AVX2, FMA, or SSE4.1 instructions.
+    pub fn prove_with_rng<R: CryptoRng + ?Sized>(
+        &self,
+        rng: &mut R,
+        msg: &[u8],
+    ) -> Result<(Output<P>, Proof<P>), UnsupportedCpu> {
+        super::prove_with_rng(self, rng, msg)
     }
 }
 
-/// Generates a LaV key pair using the supplied public parameters.
-pub fn lav_keygen(
-    pk: &mut LavPublicKey,
-    sk: &mut LavSecretKey,
-    pp: &LavPublicParams,
-    ctx: &mut Aes256Ctr,
-) {
-    lav_sampler_ternary_1d(&mut sk.s, ctx);
-    let mut s_ntt = [LanesPlusRqCrt::default(); LAV_L];
-    to_crt_ntt(&mut s_ntt, &sk.s);
-    for (dst, row) in pk.t.iter_mut().zip(&pp.A_crt) {
-        let mut product = LanesPlusRqCrt::default();
-        lanes_plus_rq_crt_inner_product_ntt(&mut product, row, &s_ntt);
-        rp_intt(&mut product.poly_p);
-        lanes_plus_crt_to_rounding(dst, &product);
+impl<P: ParameterSet> Generate for ProvingKey<P> {
+    /// Generate a fresh public setup and an independent secret key seed.
+    fn try_generate_from_rng<R: TryCryptoRng + ?Sized>(rng: &mut R) -> Result<Self, R::Error> {
+        PublicParams::try_generate_from_rng(rng)?.try_generate_key_from_rng(rng)
     }
 }
 
-fn to_crt_ntt(out: &mut [LanesPlusRqCrt; LAV_L], input: &[LanesPlusRq; LAV_L]) {
+/// A LaV verifying key, including its public parameters.
+#[derive(Clone)]
+pub struct VerifyingKey<P: ParameterSet = Lav> {
+    params: PublicParams<P>,
+    t: Array<LanesPlusRq, P::N>,
+}
+
+/// The deterministic VRF value for a key and message.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Output<P: ParameterSet = Lav>(LanesPlusRq, PhantomData<P>);
+
+impl<P: ParameterSet> Output<P> {
+    /// Return the 32 coefficients of the rounded VRF value in reference order.
+    pub fn as_coefficients(&self) -> &[i64; 32] {
+        &self.0.poly
+    }
+}
+
+/// A randomized proof that a VRF output is correct for a key and message.
+#[derive(Clone)]
+pub struct Proof<P: ParameterSet = Lav>(RoundingProof, PhantomData<P>);
+
+fn to_crt_ntt<L: ArraySize>(out: &mut Array<LanesPlusRqCrt, L>, input: &Array<LanesPlusRq, L>) {
     for (dst, src) in out.iter_mut().zip(input) {
         lanes_plus_rq_to_crt(dst, src);
         rp_ntt(&mut dst.poly_p);
     }
 }
 
-fn public_key_ntt(out: &mut [LanesPlusRqCrt; LAV_N], pk: &LavPublicKey) {
+fn public_key_ntt<P: ParameterSet>(out: &mut Array<LanesPlusRqCrt, P::N>, pk: &VerifyingKey<P>) {
     for (dst, src) in out.iter_mut().zip(&pk.t) {
         lanes_plus_rounding_mulq0_to_crt(dst, src);
         rp_ntt(&mut dst.poly_p);
@@ -105,53 +116,53 @@ fn public_key_ntt(out: &mut [LanesPlusRqCrt; LAV_N], pk: &LavPublicKey) {
 }
 
 // Return (high, low) as in the reference power2round.
-fn power2round(a: i64) -> (i64, i64) {
-    let high = (a + (1 << (LAV_K - 1)) - 1) >> LAV_K;
-    (high, a - (high << LAV_K))
+fn power2round<P: ParameterSet>(a: i64) -> (i64, i64) {
+    let high = (a + (1 << (P::K - 1)) - 1) >> P::K;
+    (high, a - (high << P::K))
 }
 
-fn write_high_bits(out: &mut [u8], w: &LanesPlusRq) {
+fn write_high_bits<P: ParameterSet>(out: &mut [u8], w: &LanesPlusRq) {
     for (bytes, &coeff) in out.chunks_exact_mut(2).zip(&w.poly) {
-        let (high, _) = power2round(coeff);
+        let (high, _) = power2round::<P>(coeff);
         bytes.copy_from_slice(&(high as u16).to_le_bytes());
     }
 }
 
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
-fn eval_callback(out: &mut [u8], a: &[[LanesPlusRqCrt; LAV_L]; LAV_N], y: &[LanesPlusRqCrt]) {
-    let mut y_ntt = [LanesPlusRqCrt::default(); LAV_L];
+fn eval_callback<P: ParameterSet>(out: &mut [u8], pp: &Expanded<P>, y: &[LanesPlusRqCrt]) {
+    let mut y_ntt = Array::<_, P::L>::default();
     y_ntt.copy_from_slice(y);
     for poly in &mut y_ntt {
         rp_ntt(&mut poly.poly_p);
     }
 
-    for (bytes, row) in out.chunks_exact_mut(2 * 32).zip(a) {
+    for (bytes, row) in out.chunks_exact_mut(2 * 32).zip(&pp.a_crt) {
         let mut product = LanesPlusRqCrt::default();
         let mut w = LanesPlusRq::default();
         lanes_plus_rq_crt_inner_product_ntt(&mut product, row, &y_ntt);
         rp_intt(&mut product.poly_p);
         lanes_plus_crt_to_rq(&mut w, &product);
-        write_high_bits(bytes, &w);
+        write_high_bits::<P>(bytes, &w);
     }
 }
 
-fn compute_w2(
-    w2: &mut [LanesPlusRq; LAV_N],
-    a: &[[LanesPlusRqCrt; LAV_L]; LAV_N],
-    z: &[LanesPlusRq; LAV_L],
+fn compute_w2<P: ParameterSet>(
+    w2: &mut Array<LanesPlusRq, P::N>,
+    pp: &Expanded<P>,
+    z: &Array<LanesPlusRq, P::L>,
     c: &LanesPlusRq,
-    q0t_ntt: &[LanesPlusRqCrt; LAV_N],
+    q0t_ntt: &Array<LanesPlusRqCrt, P::N>,
 ) {
-    let mut z_ntt = [LanesPlusRqCrt::default(); LAV_L];
+    let mut z_ntt = Array::default();
     to_crt_ntt(&mut z_ntt, z);
     let mut c_ntt = LanesPlusRqCrt::default();
     lanes_plus_rq_to_crt(&mut c_ntt, c);
     rp_ntt(&mut c_ntt.poly_p);
 
-    for i in 0..LAV_N {
+    for i in 0..P::N::USIZE {
         let mut az = LanesPlusRqCrt::default();
         let mut ct = LanesPlusRqCrt::default();
-        lanes_plus_rq_crt_inner_product_nomodq_ntt(&mut az, &a[i], &z_ntt);
+        lanes_plus_rq_crt_inner_product_nomodq_ntt(&mut az, &pp.a_crt[i], &z_ntt);
         lanes_plus_rq_crt_mul_ntt(&mut ct, &c_ntt, &q0t_ntt[i]);
         lanes_plus_rq_crt_sub_assign(&mut az, &ct);
         rp_intt(&mut az.poly_p);
@@ -161,85 +172,104 @@ fn compute_w2(
 
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 #[target_feature(enable = "avx2,fma,sse4.1")]
-pub(super) fn lav_eval_avx2(
-    out: &mut LavOutput,
-    pp: &LavPublicParams,
-    pk: &LavPublicKey,
-    sk: &LavSecretKey,
+pub(super) fn lav_eval_avx2<P: ParameterSet>(
+    sk: &ProvingKey<P>,
     msg: &[u8],
     ctx: &mut Aes256Ctr,
-) {
-    let mut b = [LanesPlusRqCrt::default(); LAV_L];
-    let mut s = [LanesPlusRqCrt::default(); LAV_L];
+) -> (Output<P>, Proof<P>) {
+    let pk = sk.verifying_key();
+    let pp = &pk.params.0;
+    let mut b = Array::<_, P::L>::default();
+    let mut s = Array::<_, P::L>::default();
     lav_sampler_g_crt(&mut b, msg);
     let mut bs = LanesPlusRqCrt::default();
     for (dst, src) in s.iter_mut().zip(&sk.s) {
         lanes_plus_rq_to_crt(dst, src);
     }
     lanes_plus_rq_crt_inner_product_nomodq(&mut bs, &b, &s);
-    lanes_plus_crt_to_rounding(&mut out.v, &bs);
+    let mut v = LanesPlusRq::default();
+    lanes_plus_crt_to_rounding(&mut v, &bs);
 
-    let ulp = RoundingUlp {
-        B_crt: &b,
-        v: &out.v,
-    };
+    let ulp = RoundingUlp { B_crt: &b, v: &v };
     let rho = LanesPlusRho {
-        rho_len: RHO_LEN,
-        callback: &|bytes, y| eval_callback(bytes, &pp.A_crt, y),
+        rho_len: 2 * P::N::USIZE * 32,
+        callback: &|bytes, y| eval_callback(bytes, pp, y),
     };
-    let mut q0t_ntt = [LanesPlusRqCrt::default(); LAV_N];
+    let mut q0t_ntt = Array::default();
     public_key_ntt(&mut q0t_ntt, pk);
-    let mut w2 = [LanesPlusRq::default(); LAV_N];
+    let mut w2 = Array::default();
+    let mut sigma = RoundingProof::default();
     loop {
-        r_prove(&mut out.sigma, &pp.pp_prime, &ulp, &sk.s, ctx, Some(&rho));
-        let z = out
-            .sigma
-            .pi
-            .z
-            .as_slice()
-            .try_into()
-            .expect("prover dimension");
-        compute_w2(&mut w2, &pp.A_crt, z, &out.sigma.pi.c, &q0t_ntt);
+        r_prove(&mut sigma, &pp.pp_prime, &ulp, &sk.s, ctx, Some(&rho));
+        let z = sigma.pi.z.as_slice().try_into().expect("prover dimension");
+        compute_w2(&mut w2, pp, z, &sigma.pi.c, &q0t_ntt);
 
         // Accumulate the norm check across every coefficient before branching.
-        const BOUND: u64 = 33_523_200;
+        let bound = P::REJECTION_BOUND;
         let mut reject = 0u64;
         for poly in &w2 {
             for &coeff in &poly.poly {
-                let (_, low) = power2round(coeff);
+                let (_, low) = power2round::<P>(coeff);
                 let x = low as u64;
-                reject |= BOUND.wrapping_sub(x) | x.wrapping_sub(BOUND.wrapping_neg());
+                reject |= bound.wrapping_sub(x) | x.wrapping_sub(bound.wrapping_neg());
             }
         }
         if reject >> 63 == 0 {
-            return;
+            return (Output(v, PhantomData), Proof(sigma, PhantomData));
         }
     }
 }
 
-/// Verifies a LaV output and proof. Returns 1 on success and 0 on rejection.
-pub fn lav_verify(pp: &LavPublicParams, pk: &LavPublicKey, msg: &[u8], proof: &LavOutput) -> i32 {
-    let Ok(z) = proof.sigma.pi.z.as_slice().try_into() else {
-        return 0;
-    };
-    let mut b = [LanesPlusRqCrt::default(); LAV_L];
-    lav_sampler_g_crt(&mut b, msg);
-    let mut q0t_ntt = [LanesPlusRqCrt::default(); LAV_N];
-    public_key_ntt(&mut q0t_ntt, pk);
-    let mut w2 = [LanesPlusRq::default(); LAV_N];
-    compute_w2(&mut w2, &pp.A_crt, z, &proof.sigma.pi.c, &q0t_ntt);
+impl<P: ParameterSet> VerifyingKey<P> {
+    /// Borrow the public setup used to generate this key.
+    pub fn public_params(&self) -> &PublicParams<P> {
+        &self.params
+    }
 
-    let ulp = RoundingUlp {
-        B_crt: &b,
-        v: &proof.v,
-    };
-    let rho = LanesPlusRho {
-        rho_len: RHO_LEN,
-        callback: &|out, _| {
-            for (bytes, poly) in out.chunks_exact_mut(2 * 32).zip(&w2) {
-                write_high_bits(bytes, poly);
-            }
-        },
-    };
-    r_ver(&pp.pp_prime, &ulp, &proof.sigma, Some(&rho))
+    /// Verify the claimed VRF output for `msg`.
+    ///
+    /// # Errors
+    /// Returns [`InvalidProof`] if the proof fails verification.
+    pub fn verify(
+        &self,
+        msg: &[u8],
+        output: &Output<P>,
+        proof: &Proof<P>,
+    ) -> Result<(), InvalidProof> {
+        let pp = &self.params.0;
+        let z = proof
+            .0
+            .pi
+            .z
+            .as_slice()
+            .try_into()
+            .map_err(|_| InvalidProof)?;
+        let mut b = Array::<_, P::L>::default();
+        lav_sampler_g_crt(&mut b, msg);
+        let mut q0t_ntt = Array::default();
+        public_key_ntt(&mut q0t_ntt, self);
+        let mut w2 = Array::default();
+        compute_w2(&mut w2, pp, z, &proof.0.pi.c, &q0t_ntt);
+
+        let ulp = RoundingUlp {
+            B_crt: &b,
+            v: &output.0,
+        };
+        let rho = LanesPlusRho {
+            rho_len: 2 * P::N::USIZE * 32,
+            callback: &|out, _| {
+                for (bytes, poly) in out.chunks_exact_mut(2 * 32).zip(&w2) {
+                    write_high_bits::<P>(bytes, poly);
+                }
+            },
+        };
+        match r_ver(&pp.pp_prime, &ulp, &proof.0, Some(&rho)) {
+            1 => Ok(()),
+            _ => Err(InvalidProof),
+        }
+    }
 }
+
+#[cfg(test)]
+#[path = "kats.rs"]
+mod kats;
