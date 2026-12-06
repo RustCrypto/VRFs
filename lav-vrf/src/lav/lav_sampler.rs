@@ -11,11 +11,11 @@ pub type int32_t = i32;
 pub type int64_t = i64;
 pub type uint64_t = u64;
 #[inline]
-unsafe extern "C" fn ct_lt(x: uint64_t, y: uint64_t) -> uint64_t {
+unsafe fn ct_lt(x: uint64_t, y: uint64_t) -> uint64_t {
     return x.wrapping_sub(y);
 }
 #[inline]
-unsafe extern "C" fn load_40(mut x: *const ::core::ffi::c_uchar) -> uint64_t {
+unsafe fn load_40(mut x: *const ::core::ffi::c_uchar) -> uint64_t {
     return *x as uint64_t
         | (*x.offset(1 as ::core::ffi::c_int as isize) as uint64_t)
             << 8 as ::core::ffi::c_int
@@ -29,7 +29,7 @@ unsafe extern "C" fn load_40(mut x: *const ::core::ffi::c_uchar) -> uint64_t {
 static mut lanes_plus_q0: uint64_t = 61 as uint64_t;
 static mut lanes_plus_p: uint64_t = 2281701377 as uint64_t;
 #[inline]
-unsafe extern "C" fn lanes_plantard(
+unsafe fn lanes_plantard(
     a: uint64_t,
     b: uint64_t,
     r: uint64_t,
@@ -40,7 +40,7 @@ unsafe extern "C" fn lanes_plantard(
         >> 32 as ::core::ffi::c_int;
 }
 #[inline]
-unsafe extern "C" fn lanes_plantard_const(
+unsafe fn lanes_plantard_const(
     a: uint64_t,
     b: uint64_t,
     q: uint64_t,
@@ -48,24 +48,24 @@ unsafe extern "C" fn lanes_plantard_const(
     return lanes_plantard(a, b, 1 as uint64_t, q);
 }
 #[inline]
-unsafe extern "C" fn lanes_plus_modq0(a: uint64_t) -> uint64_t {
+unsafe fn lanes_plus_modq0(a: uint64_t) -> uint64_t {
     return lanes_plantard_const(a, 302405640552615601 as uint64_t, lanes_plus_q0);
 }
 #[inline]
-unsafe extern "C" fn lanes_plus_modp_plantard(a: uint64_t, b: uint64_t) -> uint64_t {
+unsafe fn lanes_plus_modp_plantard(a: uint64_t, b: uint64_t) -> uint64_t {
     return lanes_plantard(a, b, 5206161166958592001 as uint64_t, lanes_plus_p);
 }
 #[inline]
-unsafe extern "C" fn lanes_plus_modp_plantard_convert(a: uint64_t) -> uint64_t {
+unsafe fn lanes_plus_modp_plantard_convert(a: uint64_t) -> uint64_t {
     return lanes_plantard_const(a, 12191446746712278813 as uint64_t, lanes_plus_p);
 }
 #[inline]
-unsafe extern "C" fn lanes_plus_modp(a: uint64_t) -> uint64_t {
+unsafe fn lanes_plus_modp(a: uint64_t) -> uint64_t {
     return lanes_plus_modp_plantard_convert(lanes_plus_modp_plantard(a, 1 as uint64_t));
 }
 static mut sampler_zzq0_check: uint8_t = 244 as uint8_t;
 #[inline]
-unsafe extern "C" fn lav_sampler_zzq0(
+unsafe fn lav_sampler_zzq0(
     mut buf: *mut uint8_t,
     mut buf_head: *mut *mut uint8_t,
     mut buf_rem: *mut size_t,
@@ -92,7 +92,7 @@ unsafe extern "C" fn lav_sampler_zzq0(
 }
 static mut sampler_zzp_check: uint64_t = 1097498362337 as uint64_t;
 #[inline]
-unsafe extern "C" fn lav_sampler_zzp(
+unsafe fn lav_sampler_zzp(
     mut buf: *mut uint8_t,
     mut buf_head: *mut *mut uint8_t,
     mut buf_rem: *mut size_t,
@@ -116,8 +116,7 @@ unsafe extern "C" fn lav_sampler_zzp(
     }
     return lanes_plus_modp(x);
 }
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn lav_sampler_rq_crt_1d(
+pub unsafe fn lav_sampler_rq_crt_1d(
     mut out_crt: *mut LANES_PLUS_Rq_CRT,
     len: size_t,
     mut ctx: *mut aes256ctr_ctx,
@@ -149,7 +148,7 @@ pub unsafe extern "C" fn lav_sampler_rq_crt_1d(
     }
 }
 #[inline]
-unsafe extern "C" fn mod3(a: uint16_t) -> uint16_t {
+unsafe fn mod3(a: uint16_t) -> uint16_t {
     let mut c: uint16_t = (a as ::core::ffi::c_int * 21846 as ::core::ffi::c_int)
         as uint16_t;
     return (((c as ::core::ffi::c_int >> 8 as ::core::ffi::c_int)
@@ -158,7 +157,7 @@ unsafe extern "C" fn mod3(a: uint16_t) -> uint16_t {
 }
 static mut sampler_ternary_check: uint8_t = 255 as uint8_t;
 #[inline]
-unsafe extern "C" fn lav_sampler_ternary(
+unsafe fn lav_sampler_ternary(
     mut buf: *mut uint8_t,
     mut buf_head: *mut *mut uint8_t,
     mut buf_rem: *mut size_t,
@@ -184,8 +183,7 @@ unsafe extern "C" fn lav_sampler_ternary(
     return (mod3(x as uint16_t) as ::core::ffi::c_int - 1 as ::core::ffi::c_int)
         as int8_t;
 }
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn lav_sampler_ternary_1d(
+pub unsafe fn lav_sampler_ternary_1d(
     mut out: *mut LANES_PLUS_Rq,
     len: size_t,
     mut ctx: *mut aes256ctr_ctx,
@@ -210,8 +208,7 @@ pub unsafe extern "C" fn lav_sampler_ternary_1d(
         i = i.wrapping_add(1);
     }
 }
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn lav_sampler_g_crt(
+pub unsafe fn lav_sampler_g_crt(
     mut out_crt: *mut LANES_PLUS_Rq_CRT,
     mut m: *const ::core::ffi::c_uchar,
     mlen: size_t,
