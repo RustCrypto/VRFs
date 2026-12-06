@@ -6,13 +6,13 @@ use core::arch::x86 as arch;
 use core::arch::x86_64 as arch;
 use arch::{
     __m128d, __m128i, __m256d, __m256i, _mm_add_epi64, _mm_add_sd, _mm_castpd_si128,
-    _mm_cvtpd_epi32, _mm_floor_pd, _mm_mul_sd, _mm_set_sd, _mm_setzero_pd, _mm_setzero_si128,
-    _mm_slli_epi64, _mm_storel_epi64, _mm_sub_sd, _mm256_add_epi64, _mm256_add_pd,
+    _mm_cvtpd_epi32, _mm_extract_epi32, _mm_floor_pd, _mm_mul_sd, _mm_set_sd, _mm_setzero_pd,
+    _mm_setzero_si128, _mm_slli_epi64, _mm_srli_si128, _mm_sub_sd, _mm256_add_epi64, _mm256_add_pd,
     _mm256_and_si256, _mm256_castpd_si256, _mm256_castsi256_pd, _mm256_cmpeq_epi64,
-    _mm256_floor_pd, _mm256_fmadd_pd, _mm256_loadu_si256, _mm256_mul_epu32, _mm256_mul_pd,
-    _mm256_or_si256, _mm256_set_epi64x, _mm256_set1_epi64x, _mm256_set1_pd, _mm256_setzero_pd,
-    _mm256_setzero_si256, _mm256_slli_epi64, _mm256_sllv_epi64, _mm256_srli_epi64,
-    _mm256_storeu_si256, _mm256_sub_epi64, _mm256_sub_pd,
+    _mm256_extracti128_si256, _mm256_floor_pd, _mm256_fmadd_pd, _mm256_mul_epu32, _mm256_mul_pd,
+    _mm256_or_si256, _mm256_set_epi64x, _mm256_set1_epi64x, _mm256_set1_pd, _mm256_setr_epi64x,
+    _mm256_setzero_pd, _mm256_setzero_si256, _mm256_slli_epi64, _mm256_sllv_epi64,
+    _mm256_srli_epi64, _mm256_sub_epi64, _mm256_sub_pd,
 };
 
 pub type int64_t = i64;
@@ -65,12 +65,42 @@ const fn inv_square(k: u64) -> f64 {
 }
 
 #[inline]
+#[target_feature(enable = "avx2")]
+fn load_le(bytes: &[u8; 32]) -> __m256i {
+    let [a, b, c, d] = core::array::from_fn(|i| {
+        i64::from_le_bytes(bytes[8 * i..8 * (i + 1)].try_into().unwrap())
+    });
+    _mm256_setr_epi64x(a, b, c, d)
+}
+
+// `_mm_extract_epi64` is x86_64-only.
+#[inline]
+#[target_feature(enable = "sse4.1")]
+fn low_u64(v: __m128i) -> u64 {
+    let lo = _mm_extract_epi32::<0>(v) as u32;
+    let hi = _mm_extract_epi32::<1>(v) as u32;
+    u64::from(lo) | (u64::from(hi) << 32)
+}
+
+#[inline]
+#[target_feature(enable = "avx2")]
+fn to_words(v: __m256i) -> [u64; 4] {
+    let lo = _mm256_extracti128_si256::<0>(v);
+    let hi = _mm256_extracti128_si256::<1>(v);
+    [
+        low_u64(lo),
+        low_u64(_mm_srli_si128::<8>(lo)),
+        low_u64(hi),
+        low_u64(_mm_srli_si128::<8>(hi)),
+    ]
+}
+
+#[inline]
 #[target_feature(enable = "avx2,fma")]
-unsafe fn cdt_sampler(r: &[u8; 64]) -> __m256i {
+fn cdt_sampler(r: &[u8; 64]) -> __m256i {
     let mut x = _mm256_setzero_si256();
-    // SAFETY: each half of the 64-byte input holds one unaligned SIMD load.
-    let r1 = unsafe { _mm256_loadu_si256(r.as_ptr().cast()) };
-    let r2 = unsafe { _mm256_loadu_si256(r[32..].as_ptr().cast()) };
+    let r1 = load_le(r.first_chunk().unwrap());
+    let r2 = load_le(r.last_chunk().unwrap());
     let mask = _mm256_set1_epi64x(i64::MAX);
     let r1 = _mm256_and_si256(r1, mask);
     let r2 = _mm256_and_si256(r2, mask);
@@ -87,7 +117,7 @@ unsafe fn cdt_sampler(r: &[u8; 64]) -> __m256i {
 
 #[inline]
 #[target_feature(enable = "avx2,fma")]
-unsafe fn bernoulli_sampler(
+fn bernoulli_sampler(
     mut x: __m256i,
     r: &[u8; 36],
     v_k_2_inv: __m256d,
@@ -129,8 +159,7 @@ unsafe fn bernoulli_sampler(
     vres_exponent = _mm256_srli_epi64(vres, 52 as ::core::ffi::c_int);
     vres_exponent = _mm256_add_epi64(vres_exponent, _mm256_set1_epi64x(8 * 9 - 53 - 1023 + 1));
     vres_exponent = _mm256_sllv_epi64(_mm256_set1_epi64x(1), vres_exponent);
-    // SAFETY: the first 32 of the 36 input bytes hold the four mantissas.
-    vr_mantissa = unsafe { _mm256_loadu_si256(r.as_ptr().cast()) };
+    vr_mantissa = load_le(r.first_chunk().unwrap());
     vr_exponent = _mm256_srli_epi64(
         vr_mantissa,
         52 as ::core::ffi::c_int + 1 as ::core::ffi::c_int,
@@ -189,7 +218,7 @@ fn uniform_samples_and_signs<const WIDTH: usize>(
 }
 
 #[target_feature(enable = "avx2,fma")]
-unsafe fn gaussian_sampler<const BYTES: usize, const WIDTH: usize, const K: u64, T>(
+fn gaussian_sampler<const BYTES: usize, const WIDTH: usize, const K: u64, T>(
     out: &mut [T],
     ctx: &mut Aes256Ctr,
     uniform_words: usize,
@@ -214,19 +243,12 @@ unsafe fn gaussian_sampler<const BYTES: usize, const WIDTH: usize, const K: u64,
         for (bytes, words) in halves.chunks_exact(100).zip(uniform.chunks_exact(4)) {
             let (cdt, bernoulli) = bytes.split_at(64);
             let x = _mm256_mul_epu32(cdt_sampler(cdt.try_into().unwrap()), k);
-            // SAFETY: each chunk contains exactly four u64 lanes.
-            let y = unsafe { _mm256_loadu_si256(words.as_ptr().cast()) };
+            let &[a, b, c, d] = words.first_chunk().unwrap();
+            let y = _mm256_setr_epi64x(a as i64, b as i64, c as i64, d as i64);
             let z = _mm256_add_epi64(x, y);
             let b_in = _mm256_mul_epu32(_mm256_add_epi64(z, x), y);
             let b = bernoulli_sampler(b_in, bernoulli.try_into().unwrap(), k_2_inv);
-            let mut values = [0u64; 4];
-            let mut masks = [0u64; 4];
-            // SAFETY: each output array holds exactly one 32-byte unaligned store.
-            unsafe {
-                _mm256_storeu_si256(values.as_mut_ptr().cast(), z);
-                _mm256_storeu_si256(masks.as_mut_ptr().cast(), b);
-            }
-            for (z, mask) in values.into_iter().zip(masks) {
+            for (z, mask) in to_words(z).into_iter().zip(to_words(b)) {
                 let sign = u64::from(signs & 1);
                 signs >>= 1;
                 // Accept zero for only one of its two possible signs.
@@ -243,19 +265,15 @@ unsafe fn gaussian_sampler<const BYTES: usize, const WIDTH: usize, const K: u64,
     }
 }
 
-/// # Safety
-///
-/// The CPU must support AVX2 and FMA.
+/// Requires AVX2 and FMA.
 #[target_feature(enable = "avx2,fma")]
-pub unsafe fn gaussian_sampler_s1(out: &mut [i16], ctx: &mut Aes256Ctr) {
+pub fn gaussian_sampler_s1(out: &mut [i16], ctx: &mut Aes256Ctr) {
     gaussian_sampler::<256, 1, K_S1, _>(out, ctx, 34, 252, mod7, |x| x as i16);
 }
 
-/// # Safety
-///
-/// The CPU must support AVX2 and FMA.
+/// Requires AVX2 and FMA.
 #[target_feature(enable = "avx2,fma")]
-pub unsafe fn gaussian_sampler_s2(out: &mut [i16], ctx: &mut Aes256Ctr) {
+pub fn gaussian_sampler_s2(out: &mut [i16], ctx: &mut Aes256Ctr) {
     gaussian_sampler::<256, 3, K_S2, _>(
         out,
         ctx,
@@ -266,11 +284,9 @@ pub unsafe fn gaussian_sampler_s2(out: &mut [i16], ctx: &mut Aes256Ctr) {
     );
 }
 
-/// # Safety
-///
-/// The CPU must support AVX2 and FMA.
+/// Requires AVX2 and FMA.
 #[target_feature(enable = "avx2,fma")]
-pub unsafe fn gaussian_sampler_phieta_m(out: &mut [i64], ctx: &mut Aes256Ctr) {
+pub fn gaussian_sampler_phieta_m(out: &mut [i64], ctx: &mut Aes256Ctr) {
     gaussian_sampler::<320, 5, K_PHIETA_M, _>(
         out,
         ctx,
@@ -281,11 +297,9 @@ pub unsafe fn gaussian_sampler_phieta_m(out: &mut [i64], ctx: &mut Aes256Ctr) {
     );
 }
 
-/// # Safety
-///
-/// The CPU must support AVX2 and FMA.
+/// Requires AVX2 and FMA.
 #[target_feature(enable = "avx2,fma")]
-pub unsafe fn gaussian_sampler_phieta(out: &mut [i64], ctx: &mut Aes256Ctr) {
+pub fn gaussian_sampler_phieta(out: &mut [i64], ctx: &mut Aes256Ctr) {
     gaussian_sampler::<320, 5, K_PHIETA, _>(
         out,
         ctx,
@@ -297,7 +311,7 @@ pub unsafe fn gaussian_sampler_phieta(out: &mut [i64], ctx: &mut Aes256Ctr) {
 }
 
 #[target_feature(enable = "sse4.1")]
-unsafe fn rej_bernoulli_sampler(
+fn rej_bernoulli_sampler(
     mut x: int64_t,
     r: &[u8; 8],
     v_k_2_inv: __m128d,
@@ -307,7 +321,6 @@ unsafe fn rej_bernoulli_sampler(
     let mut vx_2: __m128d = _mm_setzero_pd();
     let mut vt: __m128i = _mm_setzero_si128();
     let mut vres: __m128i = _mm_setzero_si128();
-    let mut res: uint64_t = 0;
     let mut res_mantissa: uint64_t = 0;
     let mut res_exponent: uint64_t = 0;
     let mut r_mantissa: uint64_t = 0;
@@ -325,8 +338,7 @@ unsafe fn rej_bernoulli_sampler(
         vsum = _mm_add_sd(_mm_mul_sd(vsum, vx_2), _mm_set_sd(coefficient));
     }
     vres = _mm_add_epi64(vt, _mm_castpd_si128(vsum));
-    // SAFETY: this intrinsic writes only the low eight bytes to the u64.
-    unsafe { _mm_storel_epi64(core::ptr::from_mut(&mut res).cast(), vres) };
+    let res = low_u64(vres);
     res_mantissa = res
         & (((1 as ::core::ffi::c_longlong) << 52 as ::core::ffi::c_int)
             - 1 as ::core::ffi::c_longlong) as uint64_t
@@ -355,25 +367,21 @@ unsafe fn rej_bernoulli_sampler(
                     ));
 }
 #[target_feature(enable = "sse4.1")]
-unsafe fn rej(x: i64, v_k_2_inv: __m128d, ctx: &mut Aes256Ctr) -> u64 {
+fn rej(x: i64, v_k_2_inv: __m128d, ctx: &mut Aes256Ctr) -> u64 {
     let mut r = [0; 64];
     ctx.fill(&mut r);
     rej_bernoulli_sampler(x, r.first_chunk().unwrap(), v_k_2_inv)
 }
 
-/// # Safety
-///
-/// The CPU must support SSE4.1.
+/// Requires SSE4.1.
 #[target_feature(enable = "sse4.1")]
-pub unsafe fn rej_phieta_m(x: i64, ctx: &mut Aes256Ctr) -> u64 {
+pub fn rej_phieta_m(x: i64, ctx: &mut Aes256Ctr) -> u64 {
     rej(x, _mm_set_sd(const { inv_square(K_PHIETA_M) }), ctx)
 }
 
-/// # Safety
-///
-/// The CPU must support SSE4.1.
+/// Requires SSE4.1.
 #[target_feature(enable = "sse4.1")]
-pub unsafe fn rej_phieta(x: i64, ctx: &mut Aes256Ctr) -> u64 {
+pub fn rej_phieta(x: i64, ctx: &mut Aes256Ctr) -> u64 {
     rej(x, _mm_set_sd(const { inv_square(K_PHIETA) }), ctx)
 }
 

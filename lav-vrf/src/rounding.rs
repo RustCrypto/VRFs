@@ -443,11 +443,10 @@ fn set_lanes_plus_ulp(
         g2[i][4 * i..4 * i + 4].copy_from_slice(&GADGET);
     }
 }
-/// # Safety
-///
-/// The CPU must support AVX2, FMA, and SSE4.1.
+/// Requires AVX2, FMA, and SSE4.1.
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
-pub unsafe fn r_prove(
+#[target_feature(enable = "avx2,fma,sse4.1")]
+pub fn r_prove(
     out: &mut R_PROOF,
     pp: &R_PP,
     ulp: &R_ULP<'_>,
@@ -526,7 +525,7 @@ pub unsafe fn r_prove(
         v: &b,
         u: LANES_PLUS_Rq { poly: [0; 32] },
     };
-    unsafe { lanes_plus_com(&mut out.t, &mut lanes_plus_com_sec, pp, ctx) };
+    lanes_plus_com(&mut out.t, &mut lanes_plus_com_sec, pp, ctx);
     let lanes_plus_ulp = LANES_PLUS_ULP {
         A_crt: ulp.B_crt,
         B_crt: &neg_I_crt,
@@ -534,12 +533,10 @@ pub unsafe fn r_prove(
         G1: &I_d,
         G2: &G,
     };
-    unsafe {
-        lanes_plus_prove(
-            &mut out.pi, pp, lanes_mp_prove, &lanes_plus_ulp, &out.t, &lanes_plus_com_sec,
-            ctx, rho,
-        );
-    }
+    lanes_plus_prove(
+        &mut out.pi, pp, lanes_mp_prove, &lanes_plus_ulp, &out.t, &lanes_plus_com_sec,
+        ctx, rho,
+    );
 }
 pub fn r_ver(
     pp: &R_PP,
