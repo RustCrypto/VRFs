@@ -103,7 +103,7 @@ pub unsafe fn lanes_plus_com(
     ctx: &mut aes256ctr_ctx,
 ) {
     let mut s = [0; 192];
-    gaussian_sampler_phieta_m(sec.u.poly.as_mut_ptr(), 32, ctx);
+    gaussian_sampler_phieta_m(&mut sec.u.poly, ctx);
     build_lanes_m(&mut s, &sec.u, sec.m, sec.v);
     lanes_com(pub_0, &mut sec.lanes_com_sec, pp, s.as_ptr(), ctx);
 }
@@ -114,7 +114,7 @@ unsafe fn rej(
     c: &[LANES_PLUS_Rq],
     sigma_6: u64,
     ctx: &mut aes256ctr_ctx,
-    rej_bernoulli: unsafe fn(i64, *mut aes256ctr_ctx) -> u64,
+    rej_bernoulli: unsafe fn(i64, &mut aes256ctr_ctx) -> u64,
 ) -> u64 {
     assert_eq!(z.len(), c.len());
     let mut x = 0u64;
@@ -343,7 +343,7 @@ pub unsafe fn lanes_plus_prove(
     loop {
         i = 0 as size_t;
         while i < dim_r {
-            gaussian_sampler_phieta(y[i].poly.as_mut_ptr(), 32, ctx);
+            gaussian_sampler_phieta(&mut y[i].poly, ctx);
             lanes_plus_rq_to_crt(&mut y_crt[i], &y[i]);
             i = i.wrapping_add(1);
         }

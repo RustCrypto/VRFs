@@ -206,12 +206,7 @@ pub unsafe fn lanes_com(
         < (6 as ::core::ffi::c_int + 7 as ::core::ffi::c_int + 6 as ::core::ffi::c_int
             + 3 as ::core::ffi::c_int) as size_t
     {
-        gaussian_sampler_s1(
-            &raw mut (*(&raw mut (*sec).r as *mut LANES_Rqhat_16).offset(i as isize))
-                .poly as *mut int16_t,
-            128 as uint32_t,
-            ctx,
-        );
+        gaussian_sampler_s1(&mut (*sec).r[i].poly, &mut *ctx);
         j = 0 as size_t;
         while j < 128 as size_t {
             r_ntt[i as usize].poly[j as usize] = con_add(
@@ -337,12 +332,7 @@ pub unsafe fn lanes_prove(
         < (6 as ::core::ffi::c_int + 7 as ::core::ffi::c_int + 6 as ::core::ffi::c_int
             + 3 as ::core::ffi::c_int) as size_t
     {
-        gaussian_sampler_s2(
-            &raw mut (*(&raw mut y as *mut LANES_Rqhat_16).offset(i as isize)).poly
-                as *mut int16_t,
-            128 as uint32_t,
-            ctx,
-        );
+        gaussian_sampler_s2(&mut y[i].poly, &mut *ctx);
         j = 0 as size_t;
         while j < 128 as size_t {
             y_ntt[i as usize].poly[j as usize] = con_add(
