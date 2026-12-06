@@ -1,4 +1,5 @@
-use shake::{ExtendableOutput, Shake256};
+use crate::lanes_plus::lanes_plus_rq::{lanes_plus_modp, lanes_plus_modq0};
+use shake::{ExtendableOutput, Shake256, Update, XofReader};
 
 pub use crate::lanes_plus::lanes_plus_rq::{LANES_PLUS_Rq, LANES_PLUS_Rq_CRT};
 pub use crate::prg::aes256ctr::Aes256Ctr as aes256ctr_ctx;
@@ -10,238 +11,86 @@ pub type uint16_t = u16;
 pub type int32_t = i32;
 pub type int64_t = i64;
 pub type uint64_t = u64;
-#[inline]
-unsafe fn ct_lt(x: uint64_t, y: uint64_t) -> uint64_t {
-    return x.wrapping_sub(y);
+
+// The reference AES sampler starts a new 64-byte block whenever a draw
+// won't fit. The unused tail belongs to the previous block.
+fn aes_reader(ctx: &mut aes256ctr_ctx) -> impl FnMut(&mut [u8]) + '_ {
+    let mut block = [0u8; 64];
+    let mut pos = block.len();
+    move |out| {
+        if block.len() - pos < out.len() {
+            ctx.fill(&mut block);
+            pos = 0;
+        }
+        out.copy_from_slice(&block[pos..pos + out.len()]);
+        pos += out.len();
+    }
 }
+
 #[inline]
-unsafe fn load_40(mut x: *const ::core::ffi::c_uchar) -> uint64_t {
-    return *x as uint64_t
-        | (*x.offset(1 as ::core::ffi::c_int as isize) as uint64_t)
-            << 8 as ::core::ffi::c_int
-        | (*x.offset(2 as ::core::ffi::c_int as isize) as uint64_t)
-            << 16 as ::core::ffi::c_int
-        | (*x.offset(3 as ::core::ffi::c_int as isize) as uint64_t)
-            << 24 as ::core::ffi::c_int
-        | (*x.offset(4 as ::core::ffi::c_int as isize) as uint64_t)
-            << 32 as ::core::ffi::c_int;
-}
-static mut lanes_plus_q0: uint64_t = 61 as uint64_t;
-static mut lanes_plus_p: uint64_t = 2281701377 as uint64_t;
-#[inline]
-unsafe fn lanes_plantard(
-    a: uint64_t,
-    b: uint64_t,
-    r: uint64_t,
-    q: uint64_t,
-) -> uint64_t {
-    let mut c: uint64_t = a.wrapping_mul(b).wrapping_mul(r);
-    return (c >> 32 as ::core::ffi::c_int).wrapping_add(1 as uint64_t).wrapping_mul(q)
-        >> 32 as ::core::ffi::c_int;
-}
-#[inline]
-unsafe fn lanes_plantard_const(
-    a: uint64_t,
-    b: uint64_t,
-    q: uint64_t,
-) -> uint64_t {
-    return lanes_plantard(a, b, 1 as uint64_t, q);
-}
-#[inline]
-unsafe fn lanes_plus_modq0(a: uint64_t) -> uint64_t {
-    return lanes_plantard_const(a, 302405640552615601 as uint64_t, lanes_plus_q0);
-}
-#[inline]
-unsafe fn lanes_plus_modp_plantard(a: uint64_t, b: uint64_t) -> uint64_t {
-    return lanes_plantard(a, b, 5206161166958592001 as uint64_t, lanes_plus_p);
-}
-#[inline]
-unsafe fn lanes_plus_modp_plantard_convert(a: uint64_t) -> uint64_t {
-    return lanes_plantard_const(a, 12191446746712278813 as uint64_t, lanes_plus_p);
-}
-#[inline]
-unsafe fn lanes_plus_modp(a: uint64_t) -> uint64_t {
-    return lanes_plus_modp_plantard_convert(lanes_plus_modp_plantard(a, 1 as uint64_t));
-}
-static mut sampler_zzq0_check: uint8_t = 244 as uint8_t;
-#[inline]
-unsafe fn lav_sampler_zzq0(
-    mut buf: *mut uint8_t,
-    mut buf_head: *mut *mut uint8_t,
-    mut buf_rem: *mut size_t,
-    mut ctx: *mut aes256ctr_ctx,
-) -> uint8_t {
-    let mut x: uint8_t = 0;
+fn sample_below<const N: usize>(read: &mut impl FnMut(&mut [u8]), bound: u64) -> u64 {
+    let mut bytes = [0; 8];
     loop {
-        if !ctx.is_null() && *buf_rem < 1 as size_t {
-            unsafe { (*ctx).fill(core::slice::from_raw_parts_mut(buf, 64)) };
-            *buf_rem = 64 as size_t;
-            *buf_head = buf;
-        }
-        x = **buf_head;
-        *buf_head = (*buf_head).offset(1);
-        *buf_rem = (*buf_rem).wrapping_sub(1);
-        if !(1 as uint64_t
-            ^ ct_lt(x as uint64_t, sampler_zzq0_check as uint64_t)
-                >> 63 as ::core::ffi::c_int != 0)
-        {
-            break;
+        read(&mut bytes[..N]);
+        let x = u64::from_le_bytes(bytes);
+        if x < bound {
+            return x;
         }
     }
-    return lanes_plus_modq0(x as uint64_t) as uint8_t;
 }
-static mut sampler_zzp_check: uint64_t = 1097498362337 as uint64_t;
+
+fn sample_crt(out: &mut [LANES_PLUS_Rq_CRT], mut read: impl FnMut(&mut [u8])) {
+    for poly in out {
+        for (q0, p) in poly.poly_q0.iter_mut().zip(&mut poly.poly_p) {
+            *q0 = lanes_plus_modq0(sample_below::<1>(&mut read, 244)) as i32;
+            *p = lanes_plus_modp(sample_below::<5>(&mut read, 1_097_498_362_337)) as i64;
+        }
+    }
+}
+
+pub fn lav_sampler_rq_crt_1d(out: &mut [LANES_PLUS_Rq_CRT], ctx: &mut aes256ctr_ctx) {
+    sample_crt(out, aes_reader(ctx));
+}
+
 #[inline]
-unsafe fn lav_sampler_zzp(
-    mut buf: *mut uint8_t,
-    mut buf_head: *mut *mut uint8_t,
-    mut buf_rem: *mut size_t,
-    mut ctx: *mut aes256ctr_ctx,
-) -> uint64_t {
-    let mut x: uint64_t = 0;
-    loop {
-        if !ctx.is_null() && *buf_rem < 5 as size_t {
-            unsafe { (*ctx).fill(core::slice::from_raw_parts_mut(buf, 64)) };
-            *buf_rem = 64 as size_t;
-            *buf_head = buf;
-        }
-        x = load_40(*buf_head);
-        *buf_head = (*buf_head).offset(5 as ::core::ffi::c_int as isize);
-        *buf_rem = (*buf_rem).wrapping_sub(5 as size_t);
-        if !(1 as uint64_t ^ ct_lt(x, sampler_zzp_check) >> 63 as ::core::ffi::c_int
-            != 0)
-        {
-            break;
+fn mod3(a: u16) -> u16 {
+    let c = a.wrapping_mul(21846);
+    (((c >> 8) + 1) * 3) >> 8
+}
+
+pub fn lav_sampler_ternary_1d(out: &mut [LANES_PLUS_Rq], ctx: &mut aes256ctr_ctx) {
+    let mut read = aes_reader(ctx);
+    for poly in out {
+        for coeff in &mut poly.poly {
+            let x = sample_below::<1>(&mut read, 255);
+            *coeff = i64::from(mod3(x as u16)) - 1;
         }
     }
-    return lanes_plus_modp(x);
 }
-pub unsafe fn lav_sampler_rq_crt_1d(
-    mut out_crt: *mut LANES_PLUS_Rq_CRT,
-    len: size_t,
-    mut ctx: *mut aes256ctr_ctx,
-) {
-    let mut i: size_t = 0;
-    let mut j: size_t = 0;
-    let mut r: [uint8_t; 64] = [0; 64];
-    let mut r_head: *mut uint8_t = ::core::ptr::null_mut::<uint8_t>();
-    let mut rem: size_t = 0 as size_t;
-    i = 0 as size_t;
-    while i < len {
-        j = 0 as size_t;
-        while j < 32 as size_t {
-            (*out_crt.offset(i as isize)).poly_q0[j as usize] = lav_sampler_zzq0(
-                &raw mut r as *mut uint8_t,
-                &raw mut r_head,
-                &raw mut rem,
-                ctx,
-            ) as int32_t;
-            (*out_crt.offset(i as isize)).poly_p[j as usize] = lav_sampler_zzp(
-                &raw mut r as *mut uint8_t,
-                &raw mut r_head,
-                &raw mut rem,
-                ctx,
-            ) as int64_t;
-            j = j.wrapping_add(1);
-        }
-        i = i.wrapping_add(1);
-    }
+
+pub fn lav_sampler_g_crt(out: &mut [LANES_PLUS_Rq_CRT; super::LAV_L], msg: &[u8]) {
+    let mut xof = Shake256::default().chain(msg).finalize_xof();
+    sample_crt(out, |bytes| xof.read(bytes));
 }
-#[inline]
-unsafe fn mod3(a: uint16_t) -> uint16_t {
-    let mut c: uint16_t = (a as ::core::ffi::c_int * 21846 as ::core::ffi::c_int)
-        as uint16_t;
-    return (((c as ::core::ffi::c_int >> 8 as ::core::ffi::c_int)
-        + 1 as ::core::ffi::c_int) * 3 as ::core::ffi::c_int >> 8 as ::core::ffi::c_int)
-        as uint16_t;
-}
-static mut sampler_ternary_check: uint8_t = 255 as uint8_t;
-#[inline]
-unsafe fn lav_sampler_ternary(
-    mut buf: *mut uint8_t,
-    mut buf_head: *mut *mut uint8_t,
-    mut buf_rem: *mut size_t,
-    mut ctx: *mut aes256ctr_ctx,
-) -> int8_t {
-    let mut x: uint8_t = 0;
-    loop {
-        if *buf_rem < 1 as size_t {
-            unsafe { (*ctx).fill(core::slice::from_raw_parts_mut(buf, 64)) };
-            *buf_rem = 64 as size_t;
-            *buf_head = buf;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn aes_draw_discards_short_tail() {
+        let key = [0x42; 32];
+        let mut expected = [0; 128];
+        aes256ctr_ctx::new(&key, 0).fill(&mut expected);
+        let mut ctx = aes256ctr_ctx::new(&key, 0);
+        let mut read = aes_reader(&mut ctx);
+
+        let mut draw = [0; 5];
+        for chunk in expected[..60].chunks_exact(5) {
+            read(&mut draw);
+            assert_eq!(draw.as_slice(), chunk);
         }
-        x = **buf_head;
-        *buf_head = (*buf_head).offset(1);
-        *buf_rem = (*buf_rem).wrapping_sub(1);
-        if !(1 as uint64_t
-            ^ ct_lt(x as uint64_t, sampler_ternary_check as uint64_t)
-                >> 63 as ::core::ffi::c_int != 0)
-        {
-            break;
-        }
-    }
-    return (mod3(x as uint16_t) as ::core::ffi::c_int - 1 as ::core::ffi::c_int)
-        as int8_t;
-}
-pub unsafe fn lav_sampler_ternary_1d(
-    mut out: *mut LANES_PLUS_Rq,
-    len: size_t,
-    mut ctx: *mut aes256ctr_ctx,
-) {
-    let mut i: size_t = 0;
-    let mut j: size_t = 0;
-    let mut r: [uint8_t; 64] = [0; 64];
-    let mut r_head: *mut uint8_t = ::core::ptr::null_mut::<uint8_t>();
-    let mut rem: size_t = 0 as size_t;
-    i = 0 as size_t;
-    while i < len {
-        j = 0 as size_t;
-        while j < 32 as size_t {
-            (*out.offset(i as isize)).poly[j as usize] = lav_sampler_ternary(
-                &raw mut r as *mut uint8_t,
-                &raw mut r_head,
-                &raw mut rem,
-                ctx,
-            ) as int64_t;
-            j = j.wrapping_add(1);
-        }
-        i = i.wrapping_add(1);
-    }
-}
-pub unsafe fn lav_sampler_g_crt(
-    mut out_crt: *mut LANES_PLUS_Rq_CRT,
-    mut m: *const ::core::ffi::c_uchar,
-    mlen: size_t,
-) {
-    let mut i: size_t = 0;
-    let mut j: size_t = 0;
-    let mut r: [uint8_t; 8107] = [0; 8107];
-    let mut rem: size_t = 8107 as size_t;
-    let msg = if mlen == 0 {
-        &[]
-    } else {
-        unsafe { core::slice::from_raw_parts(m, mlen) }
-    };
-    Shake256::digest_xof(msg, &mut r);
-    let mut r_head = r.as_mut_ptr();
-    i = 0 as size_t;
-    while i < 40 as size_t {
-        j = 0 as size_t;
-        while j < 32 as size_t {
-            (*out_crt.offset(i as isize)).poly_q0[j as usize] = lav_sampler_zzq0(
-                &raw mut r as *mut uint8_t,
-                &raw mut r_head,
-                &raw mut rem,
-                ::core::ptr::null_mut::<aes256ctr_ctx>(),
-            ) as int32_t;
-            (*out_crt.offset(i as isize)).poly_p[j as usize] = lav_sampler_zzp(
-                &raw mut r as *mut uint8_t,
-                &raw mut r_head,
-                &raw mut rem,
-                ::core::ptr::null_mut::<aes256ctr_ctx>(),
-            ) as int64_t;
-            j = j.wrapping_add(1);
-        }
-        i = i.wrapping_add(1);
+        read(&mut draw);
+        assert_eq!(draw, expected[64..69]);
     }
 }
