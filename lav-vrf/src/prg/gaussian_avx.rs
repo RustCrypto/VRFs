@@ -1,28 +1,25 @@
 use crate::prg::aes256ctr::Aes256Ctr;
 
+use arch::{
+    __m128d, __m128i, __m256d, __m256i, _mm_add_epi64, _mm_add_sd, _mm_castpd_si128,
+    _mm_cvtpd_epi32, _mm_extract_epi32, _mm_floor_pd, _mm_mul_sd, _mm_set_sd, _mm_slli_epi64,
+    _mm_srli_si128, _mm_sub_sd, _mm256_add_epi64, _mm256_add_pd, _mm256_and_si256,
+    _mm256_castpd_si256, _mm256_castsi256_pd, _mm256_cmpeq_epi64, _mm256_extracti128_si256,
+    _mm256_floor_pd, _mm256_fmadd_pd, _mm256_mul_epu32, _mm256_mul_pd, _mm256_or_si256,
+    _mm256_set_epi64x, _mm256_set1_epi64x, _mm256_set1_pd, _mm256_setr_epi64x,
+    _mm256_setzero_si256, _mm256_slli_epi64, _mm256_sllv_epi64, _mm256_srli_epi64,
+    _mm256_sub_epi64, _mm256_sub_pd,
+};
 #[cfg(target_arch = "x86")]
 use core::arch::x86 as arch;
 #[cfg(target_arch = "x86_64")]
 use core::arch::x86_64 as arch;
-use arch::{
-    __m128d, __m128i, __m256d, __m256i, _mm_add_epi64, _mm_add_sd, _mm_castpd_si128,
-    _mm_cvtpd_epi32, _mm_extract_epi32, _mm_floor_pd, _mm_mul_sd, _mm_set_sd,
-    _mm_slli_epi64, _mm_srli_si128, _mm_sub_sd, _mm256_add_epi64, _mm256_add_pd,
-    _mm256_and_si256, _mm256_castpd_si256, _mm256_castsi256_pd, _mm256_cmpeq_epi64,
-    _mm256_extracti128_si256, _mm256_floor_pd, _mm256_fmadd_pd, _mm256_mul_epu32, _mm256_mul_pd,
-    _mm256_or_si256, _mm256_set_epi64x, _mm256_set1_epi64x, _mm256_set1_pd, _mm256_setr_epi64x,
-    _mm256_setzero_si256, _mm256_slli_epi64, _mm256_sllv_epi64,
-    _mm256_srli_epi64, _mm256_sub_epi64, _mm256_sub_pd,
-};
-
-pub type int64_t = i64;
-pub type uint64_t = u64;
 
 #[inline]
-fn con_sub(x: uint64_t, q: uint64_t) -> uint64_t {
+fn con_sub(x: u64, q: u64) -> u64 {
     return x
         .wrapping_sub(
-            (1 as uint64_t ^ x.wrapping_sub(q) >> 63 as ::core::ffi::c_int)
+            (1 as u64 ^ x.wrapping_sub(q) >> 63 as ::core::ffi::c_int)
                 .wrapping_neg() & q,
         );
 }
@@ -297,10 +294,10 @@ pub fn gaussian_sampler_phieta(out: &mut [i64], ctx: &mut Aes256Ctr) {
 
 #[target_feature(enable = "sse4.1")]
 fn rej_bernoulli_sampler(
-    x: int64_t,
+    x: i64,
     r: &[u8; 8],
     v_k_2_inv: __m128d,
-) -> uint64_t {
+) -> u64 {
     let vx = _mm_set_sd(x as f64);
     let vx = _mm_mul_sd(vx, v_k_2_inv);
     let vx = _mm_sub_sd(vx, _mm_set_sd(REJ_MU));
@@ -316,29 +313,29 @@ fn rej_bernoulli_sampler(
     let res = low_u64(vres);
     let res_mantissa = res
         & (((1 as ::core::ffi::c_longlong) << 52 as ::core::ffi::c_int)
-            - 1 as ::core::ffi::c_longlong) as uint64_t
-        | ((1 as ::core::ffi::c_longlong) << 52 as ::core::ffi::c_int) as uint64_t;
+            - 1 as ::core::ffi::c_longlong) as u64
+        | ((1 as ::core::ffi::c_longlong) << 52 as ::core::ffi::c_int) as u64;
     let res_exponent = ((8 as ::core::ffi::c_int * 8 as ::core::ffi::c_int
         - (52 as ::core::ffi::c_int + 1 as ::core::ffi::c_int)
-        - 1023 as ::core::ffi::c_int + 1 as ::core::ffi::c_int) as uint64_t)
+        - 1023 as ::core::ffi::c_int + 1 as ::core::ffi::c_int) as u64)
         .wrapping_add(res >> 52 as ::core::ffi::c_int);
     let r1 = u64::from_le_bytes(*r);
     let r_mantissa = r1
         & (((1 as ::core::ffi::c_longlong)
             << 52 as ::core::ffi::c_int + 1 as ::core::ffi::c_int)
-            - 1 as ::core::ffi::c_longlong) as uint64_t;
+            - 1 as ::core::ffi::c_longlong) as u64;
     let r_exponent = r1 >> 52 as ::core::ffi::c_int + 1 as ::core::ffi::c_int;
     return (res
         .wrapping_sub(
-            ((1023 as ::core::ffi::c_longlong) << 52 as ::core::ffi::c_int) as uint64_t,
+            ((1023 as ::core::ffi::c_longlong) << 52 as ::core::ffi::c_int) as u64,
         )
-        | (((1023 as ::core::ffi::c_longlong) << 52 as ::core::ffi::c_int) as uint64_t)
+        | (((1023 as ::core::ffi::c_longlong) << 52 as ::core::ffi::c_int) as u64)
             .wrapping_sub(res))
-        & (((1 as ::core::ffi::c_longlong) << 63 as ::core::ffi::c_int) as uint64_t
+        & (((1 as ::core::ffi::c_longlong) << 63 as ::core::ffi::c_int) as u64
             ^ r_mantissa.wrapping_sub(res_mantissa)
                 & r_exponent
                     .wrapping_sub(
-                        ((1 as ::core::ffi::c_longlong) << res_exponent) as uint64_t,
+                        ((1 as ::core::ffi::c_longlong) << res_exponent) as u64,
                     ));
 }
 #[target_feature(enable = "sse4.1")]

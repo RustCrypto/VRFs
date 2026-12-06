@@ -1,69 +1,71 @@
 use super::LANES_PLUS_Q0;
 
+#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+use super::lanes_plus_rq::lanes_plus_rq_crt_add_assign;
 use super::lanes_plus_rq::{
     lanes_plus_r_add, lanes_plus_r_mul, lanes_plus_rq_crt_add_assign_nomodq,
     lanes_plus_rq_crt_inner_product_nomodq, lanes_plus_rq_crt_mul, lanes_plus_rq_crt_sub_assign,
     lanes_plus_rq_to_crt,
 };
-#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
-use super::lanes_plus_rq::lanes_plus_rq_crt_add_assign;
-use crate::lanes::lanes::{LANES_MP_VER, lanes_gen, lanes_ver};
+use crate::lanes::lanes::{LanesMpVerifierInput, lanes_gen, lanes_ver};
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 use crate::{
-    lanes::lanes::{LANES_MP_PROOF, LANES_MP_PROVE_IN, lanes_com, lanes_prove},
+    lanes::lanes::{LanesMpProof, LanesMpProverInput, lanes_com, lanes_prove},
     prg::gaussian_avx::{
         gaussian_sampler_phieta, gaussian_sampler_phieta_m, rej_phieta, rej_phieta_m,
     },
 };
 use shake::{ExtendableOutput, Shake256};
 
-pub use super::lanes_plus_rq::{LANES_PLUS_Rq, LANES_PLUS_Rq_CRT};
+pub use super::lanes_plus_rq::{LanesPlusRq, LanesPlusRqCrt};
 pub use crate::lanes::lanes::{
-    LANES_COM_PUB, LANES_COM_SEC, LANES_PP, LANES_PROOF, LANES_Rqhat, LANES_Rqhat_16, LANES_ULP,
+    LanesProof, LanesPublicCommitment, LanesPublicParams, LanesRqhat, LanesRqhat16,
+    LanesSecretCommitment, LanesUlp,
 };
-pub use crate::prg::aes256ctr::Aes256Ctr as aes256ctr_ctx;
+pub use crate::prg::aes256ctr::Aes256Ctr;
 
-pub type size_t = usize;
-pub type int8_t = i8;
-pub type uint8_t = u8;
-pub type int16_t = i16;
-pub type int32_t = i32;
-pub type uint32_t = u32;
-pub type int64_t = i64;
-pub type uint64_t = u64;
-pub type LANES_PLUS_PP = LANES_PP;
-pub type LANES_PLUS_COM_PUB = LANES_COM_PUB;
+#[doc(hidden)]
+pub use crate::compat::{
+    LANES_COM_PUB, LANES_COM_SEC, LANES_PLUS_COM_PUB, LANES_PLUS_COM_SEC, LANES_PLUS_PP,
+    LANES_PLUS_PROOF, LANES_PLUS_RHO, LANES_PLUS_Rq, LANES_PLUS_Rq_CRT, LANES_PLUS_ULP, LANES_PP,
+    LANES_PROOF, LANES_Rqhat, LANES_Rqhat_16, LANES_ULP, aes256ctr_ctx, int8_t, int16_t, int32_t,
+    int64_t, size_t, uint8_t, uint32_t, uint64_t,
+};
+
+pub type LanesPlusPublicParams = LanesPublicParams;
+pub type LanesPlusPublicCommitment = LanesPublicCommitment;
 #[derive(Copy, Clone)]
-pub struct LANES_PLUS_COM_SEC<'a> {
-    pub lanes_com_sec: LANES_COM_SEC,
-    pub m: &'a LANES_PLUS_Rq,
-    pub r: &'a [LANES_PLUS_Rq],
-    pub v: &'a [int64_t; 128],
-    pub u: LANES_PLUS_Rq,
+pub struct LanesPlusSecretCommitment<'a> {
+    pub lanes_com_sec: LanesSecretCommitment,
+    pub m: &'a LanesPlusRq,
+    pub r: &'a [LanesPlusRq],
+    pub v: &'a [i64; 128],
+    pub u: LanesPlusRq,
 }
 #[derive(Copy, Clone)]
-pub struct LANES_PLUS_ULP<'a> {
-    pub A_crt: &'a [LANES_PLUS_Rq_CRT],
-    pub B_crt: &'a LANES_PLUS_Rq_CRT,
-    pub t_crt: &'a LANES_PLUS_Rq_CRT,
-    pub G1: &'a [[int64_t; 32]; 32],
-    pub G2: &'a [[int64_t; 128]; 32],
+#[expect(non_snake_case, reason = "A, B, G1 and G2 follow the notation for the LANES+ relation")]
+pub struct LanesPlusUlp<'a> {
+    pub A_crt: &'a [LanesPlusRqCrt],
+    pub B_crt: &'a LanesPlusRqCrt,
+    pub t_crt: &'a LanesPlusRqCrt,
+    pub G1: &'a [[i64; 32]; 32],
+    pub G2: &'a [[i64; 128]; 32],
 }
 #[derive(Clone, Default)]
-pub struct LANES_PLUS_PROOF {
-    pub lanes_proof: LANES_PROOF,
-    pub c: LANES_PLUS_Rq,
-    pub z: Vec<LANES_PLUS_Rq>,
-    pub f: LANES_PLUS_Rq,
+pub struct LanesPlusProof {
+    pub lanes_proof: LanesProof,
+    pub c: LanesPlusRq,
+    pub z: Vec<LanesPlusRq>,
+    pub f: LanesPlusRq,
 }
 /// Optional callback to append `rho_len` bytes to the LANES+ transcript.
 #[derive(Copy, Clone)]
-pub struct LANES_PLUS_RHO<'a> {
+pub struct LanesPlusRho<'a> {
     pub rho_len: usize,
-    pub callback: &'a dyn Fn(&mut [u8], &[LANES_PLUS_Rq_CRT]),
+    pub callback: &'a dyn Fn(&mut [u8], &[LanesPlusRqCrt]),
 }
 #[inline]
-fn ct_lt(x: uint64_t, y: uint64_t) -> uint64_t {
+fn ct_lt(x: u64, y: u64) -> u64 {
     return x.wrapping_sub(y);
 }
 #[inline]
@@ -75,7 +77,7 @@ fn store_40(buf: &mut Vec<u8>, x: u64) {
     buf.extend_from_slice(&x.to_le_bytes()[..5]);
 }
 #[inline]
-fn norm_check(z: &[LANES_PLUS_Rq], bound: uint64_t) -> uint64_t {
+fn norm_check(z: &[LanesPlusRq], bound: u64) -> u64 {
     let mut ret = 0;
     for poly in z {
         for &coeff in &poly.poly {
@@ -85,12 +87,12 @@ fn norm_check(z: &[LANES_PLUS_Rq], bound: uint64_t) -> uint64_t {
     }
     ret
 }
-pub fn lanes_plus_gen(pp: &mut LANES_PLUS_PP, ctx: &mut aes256ctr_ctx) {
+pub fn lanes_plus_gen(pp: &mut LanesPlusPublicParams, ctx: &mut Aes256Ctr) {
     lanes_gen(pp, ctx);
 }
 #[inline]
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
-fn build_lanes_m(s: &mut [i64; 192], u: &LANES_PLUS_Rq, m: &LANES_PLUS_Rq, v: &[i64; 128]) {
+fn build_lanes_m(s: &mut [i64; 192], u: &LanesPlusRq, m: &LanesPlusRq, v: &[i64; 128]) {
     s[..32].copy_from_slice(&u.poly);
     s[32..64].copy_from_slice(&m.poly);
     s[64..].copy_from_slice(v);
@@ -99,10 +101,10 @@ fn build_lanes_m(s: &mut [i64; 192], u: &LANES_PLUS_Rq, m: &LANES_PLUS_Rq, v: &[
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 #[target_feature(enable = "avx2,fma")]
 pub fn lanes_plus_com(
-    pub_0: &mut LANES_PLUS_COM_PUB,
-    sec: &mut LANES_PLUS_COM_SEC<'_>,
-    pp: &LANES_PLUS_PP,
-    ctx: &mut aes256ctr_ctx,
+    pub_0: &mut LanesPlusPublicCommitment,
+    sec: &mut LanesPlusSecretCommitment<'_>,
+    pp: &LanesPlusPublicParams,
+    ctx: &mut Aes256Ctr,
 ) {
     let mut s = [0; 192];
     gaussian_sampler_phieta_m(&mut sec.u.poly, ctx);
@@ -112,8 +114,8 @@ pub fn lanes_plus_com(
 #[inline]
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 fn rej(
-    z: &[LANES_PLUS_Rq],
-    c: &[LANES_PLUS_Rq],
+    z: &[LanesPlusRq],
+    c: &[LanesPlusRq],
     sigma_6: u64,
     rej_bernoulli: impl FnOnce(i64) -> u64,
 ) -> u64 {
@@ -128,13 +130,13 @@ fn rej(
 }
 #[inline]
 fn hash(
-    c: &mut LANES_PLUS_Rq,
-    pp: &LANES_PLUS_PP,
-    ulp: &LANES_PLUS_ULP<'_>,
-    com_pub: &LANES_PLUS_COM_PUB,
-    w_crt: &LANES_PLUS_Rq_CRT,
-    rho: Option<&LANES_PLUS_RHO<'_>>,
-    rho_in: &[LANES_PLUS_Rq_CRT],
+    c: &mut LanesPlusRq,
+    pp: &LanesPlusPublicParams,
+    ulp: &LanesPlusUlp<'_>,
+    com_pub: &LanesPlusPublicCommitment,
+    w_crt: &LanesPlusRqCrt,
+    rho: Option<&LanesPlusRho<'_>>,
+    rho_in: &[LanesPlusRqCrt],
 ) {
     let mut transcript = Vec::new();
     for row in pp.B0.iter().chain(&pp.b) {
@@ -198,8 +200,8 @@ fn set_ulp_prime_fixed(
 fn set_ulp_prime(
     l: &mut [[i64; 192]; 64],
     u: &mut [i64; 64],
-    c: &LANES_PLUS_Rq,
-    f: &LANES_PLUS_Rq,
+    c: &LanesPlusRq,
+    f: &LanesPlusRq,
 ) {
     for i in 0..32 {
         for j in (32 - i)..32 {
@@ -217,39 +219,39 @@ const PHIETA_SIGMA_6: u64 = 1_318_888;
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 #[target_feature(enable = "avx2,fma,sse4.1")]
 pub fn lanes_plus_prove(
-    out: &mut LANES_PLUS_PROOF,
-    pp: &LANES_PLUS_PP,
-    mp_prove: fn(LANES_MP_PROOF<'_>, LANES_MP_PROVE_IN<'_>),
-    ulp: &LANES_PLUS_ULP<'_>,
-    com_pub: &LANES_PLUS_COM_PUB,
-    com_sec: &LANES_PLUS_COM_SEC<'_>,
-    ctx: &mut aes256ctr_ctx,
-    rho: Option<&LANES_PLUS_RHO<'_>>,
+    out: &mut LanesPlusProof,
+    pp: &LanesPlusPublicParams,
+    mp_prove: fn(LanesMpProof<'_>, LanesMpProverInput<'_>),
+    ulp: &LanesPlusUlp<'_>,
+    com_pub: &LanesPlusPublicCommitment,
+    com_sec: &LanesPlusSecretCommitment<'_>,
+    ctx: &mut Aes256Ctr,
+    rho: Option<&LanesPlusRho<'_>>,
 ) {
-    let mut u_crt: LANES_PLUS_Rq_CRT = LANES_PLUS_Rq_CRT {
+    let mut u_crt: LanesPlusRqCrt = LanesPlusRqCrt {
         poly_q0: [0; 32],
         poly_p: [0; 32],
     };
-    let mut w_crt: LANES_PLUS_Rq_CRT = LANES_PLUS_Rq_CRT {
+    let mut w_crt: LanesPlusRqCrt = LanesPlusRqCrt {
         poly_q0: [0; 32],
         poly_p: [0; 32],
     };
-    let mut Bu_crt: LANES_PLUS_Rq_CRT = LANES_PLUS_Rq_CRT {
+    let mut b_u_crt: LanesPlusRqCrt = LanesPlusRqCrt {
         poly_q0: [0; 32],
         poly_p: [0; 32],
     };
-    let mut L: [[int64_t; 192]; 64] = [[0; 192]; 64];
-    let mut lanes_u: [int64_t; 64] = [0; 64];
-    let mut lanes_s: [int64_t; 192] = [0; 192];
+    let mut lanes_matrix: [[i64; 192]; 64] = [[0; 192]; 64];
+    let mut lanes_u: [i64; 64] = [0; 64];
+    let mut lanes_s: [i64; 192] = [0; 192];
     let dim_r = ulp.A_crt.len();
     assert_eq!(dim_r, com_sec.r.len());
-    out.z.resize(dim_r, LANES_PLUS_Rq::default());
-    let mut y = vec![LANES_PLUS_Rq::default(); dim_r];
-    let mut y_crt = vec![LANES_PLUS_Rq_CRT::default(); dim_r];
-    let mut cr = vec![LANES_PLUS_Rq::default(); dim_r];
+    out.z.resize(dim_r, LanesPlusRq::default());
+    let mut y = vec![LanesPlusRq::default(); dim_r];
+    let mut y_crt = vec![LanesPlusRqCrt::default(); dim_r];
+    let mut cr = vec![LanesPlusRq::default(); dim_r];
     lanes_plus_rq_to_crt(&mut u_crt, &com_sec.u);
-    lanes_plus_rq_crt_mul(&mut Bu_crt, ulp.B_crt, &u_crt);
-    set_ulp_prime_fixed(&mut L, &mut lanes_u, ulp.G1, ulp.G2);
+    lanes_plus_rq_crt_mul(&mut b_u_crt, ulp.B_crt, &u_crt);
+    set_ulp_prime_fixed(&mut lanes_matrix, &mut lanes_u, ulp.G1, ulp.G2);
     build_lanes_m(&mut lanes_s, &com_sec.u, com_sec.m, com_sec.v);
     loop {
         for i in 0..dim_r {
@@ -257,7 +259,7 @@ pub fn lanes_plus_prove(
             lanes_plus_rq_to_crt(&mut y_crt[i], &y[i]);
         }
         lanes_plus_rq_crt_inner_product_nomodq(&mut w_crt, ulp.A_crt, &y_crt);
-        lanes_plus_rq_crt_add_assign(&mut w_crt, &Bu_crt);
+        lanes_plus_rq_crt_add_assign(&mut w_crt, &b_u_crt);
         hash(&mut out.c, pp, ulp, com_pub, &w_crt, rho, &y_crt);
         for i in 0..dim_r {
             cr[i] = lanes_plus_r_mul(&out.c, &com_sec.r[i]);
@@ -276,8 +278,8 @@ pub fn lanes_plus_prove(
         ) != 0 {
             continue;
         }
-        set_ulp_prime(&mut L, &mut lanes_u, &out.c, &out.f);
-        let ulp_prime = LANES_ULP { A: &L, u: &lanes_u };
+        set_ulp_prime(&mut lanes_matrix, &mut lanes_u, &out.c, &out.f);
+        let ulp_prime = LanesUlp { A: &lanes_matrix, u: &lanes_u };
         lanes_prove(
             &mut out.lanes_proof, pp, mp_prove, &ulp_prime, &com_sec.lanes_com_sec,
             &lanes_s, 2, 6, ctx,
@@ -286,31 +288,31 @@ pub fn lanes_plus_prove(
     }
 }
 pub fn lanes_plus_ver(
-    pp: &LANES_PLUS_PP,
-    mp_ver: fn(&LANES_MP_VER<'_>) -> ::core::ffi::c_int,
-    ulp: &LANES_PLUS_ULP<'_>,
-    com_pub: &LANES_PLUS_COM_PUB,
-    in_0: &LANES_PLUS_PROOF,
-    rho: Option<&LANES_PLUS_RHO<'_>>,
+    pp: &LanesPlusPublicParams,
+    mp_ver: fn(&LanesMpVerifierInput<'_>) -> ::core::ffi::c_int,
+    ulp: &LanesPlusUlp<'_>,
+    com_pub: &LanesPlusPublicCommitment,
+    in_0: &LanesPlusProof,
+    rho: Option<&LanesPlusRho<'_>>,
 ) -> ::core::ffi::c_int {
-    let mut f_crt: LANES_PLUS_Rq_CRT = LANES_PLUS_Rq_CRT {
+    let mut f_crt: LanesPlusRqCrt = LanesPlusRqCrt {
         poly_q0: [0; 32],
         poly_p: [0; 32],
     };
-    let mut c_crt: LANES_PLUS_Rq_CRT = LANES_PLUS_Rq_CRT {
+    let mut c_crt: LanesPlusRqCrt = LanesPlusRqCrt {
         poly_q0: [0; 32],
         poly_p: [0; 32],
     };
-    let mut w_prime_crt: LANES_PLUS_Rq_CRT = LANES_PLUS_Rq_CRT {
+    let mut w_prime_crt: LanesPlusRqCrt = LanesPlusRqCrt {
         poly_q0: [0; 32],
         poly_p: [0; 32],
     };
-    let mut c_prime: LANES_PLUS_Rq = LANES_PLUS_Rq { poly: [0; 32] };
-    let mut offset: LANES_PLUS_Rq = LANES_PLUS_Rq { poly: [0; 32] };
-    let mut f_prime: LANES_PLUS_Rq = LANES_PLUS_Rq { poly: [0; 32] };
-    let mut L: [[int64_t; 192]; 64] = [[0; 192]; 64];
-    let mut lanes_u: [int64_t; 64] = [0; 64];
-    let mut buf_crt: LANES_PLUS_Rq_CRT = LANES_PLUS_Rq_CRT {
+    let mut c_prime: LanesPlusRq = LanesPlusRq { poly: [0; 32] };
+    let mut offset: LanesPlusRq = LanesPlusRq { poly: [0; 32] };
+    let mut f_prime: LanesPlusRq = LanesPlusRq { poly: [0; 32] };
+    let mut lanes_matrix: [[i64; 192]; 64] = [[0; 192]; 64];
+    let mut lanes_u: [i64; 64] = [0; 64];
+    let mut buf_crt: LanesPlusRqCrt = LanesPlusRqCrt {
         poly_q0: [0; 32],
         poly_p: [0; 32],
     };
@@ -327,14 +329,14 @@ pub fn lanes_plus_ver(
     {
         return 0 as ::core::ffi::c_int;
     }
-    let mut z_crt = vec![LANES_PLUS_Rq_CRT::default(); ulp.A_crt.len()];
+    let mut z_crt = vec![LanesPlusRqCrt::default(); ulp.A_crt.len()];
     for i in 0..ulp.A_crt.len() {
         lanes_plus_rq_to_crt(&mut z_crt[i], &in_0.z[i]);
     }
     for i in 0usize..32 {
         offset.poly[i as usize] = LANES_PLUS_Q0
-            .wrapping_sub(1 as uint64_t)
-            .wrapping_div(2 as uint64_t) as int64_t;
+            .wrapping_sub(1 as u64)
+            .wrapping_div(2 as u64) as i64;
     }
     offset = lanes_plus_r_mul(&offset, &in_0.c);
     lanes_plus_r_add(&mut f_prime, &in_0.f, &offset);
@@ -352,10 +354,10 @@ pub fn lanes_plus_ver(
             return 0 as ::core::ffi::c_int;
         }
     }
-    set_ulp_prime_fixed(&mut L, &mut lanes_u, ulp.G1, ulp.G2);
-    set_ulp_prime(&mut L, &mut lanes_u, &in_0.c, &in_0.f);
-    let ulp_prime = LANES_ULP {
-        A: &L,
+    set_ulp_prime_fixed(&mut lanes_matrix, &mut lanes_u, ulp.G1, ulp.G2);
+    set_ulp_prime(&mut lanes_matrix, &mut lanes_u, &in_0.c, &in_0.f);
+    let ulp_prime = LanesUlp {
+        A: &lanes_matrix,
         u: &lanes_u,
     };
     return lanes_ver(
@@ -364,7 +366,7 @@ pub fn lanes_plus_ver(
         &ulp_prime,
         com_pub,
         &in_0.lanes_proof,
-        (6 as ::core::ffi::c_int - 4 as ::core::ffi::c_int) as size_t,
-        6 as size_t,
+        (6 as ::core::ffi::c_int - 4 as ::core::ffi::c_int) as usize,
+        6 as usize,
     );
 }

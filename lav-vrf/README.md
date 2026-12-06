@@ -32,7 +32,7 @@ VRFs*][paper] by Muhammed F. Esgin, Ron Steinfeld, Dongxi Liu, and Sushmita Ruj
 This crate is an experimental [C2Rust] translation of
 [Raymond K. Zhao's C implementation][reference]. The four LaV functions take
 references to parameters, keys, and outputs. Pass the message to `lav_eval` or
-`lav_verify` as a byte slice. Initialize an output with `LAV_VRF::default()`.
+`lav_verify` as a byte slice. Initialize an output with `LavOutput::default()`.
 The proof owns its buffers and can be reused across evaluations.
 
 The [known-answer tests][kats] check key generation and proof verification

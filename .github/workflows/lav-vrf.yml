@@ -19,7 +19,7 @@ defaults:
 
 env:
   CARGO_INCREMENTAL: 0
-  #RUSTFLAGS: "-Dwarnings" TODO
+  RUSTFLAGS: "-Dwarnings"
 
 # Cancels CI jobs when new commits are pushed to a PR branch
 concurrency:

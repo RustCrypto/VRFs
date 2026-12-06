@@ -1,5 +1,7 @@
 //! LaV: Lattice VRF
 
+mod compat;
+
 pub mod lanes;
 pub mod lanes_plus;
 pub mod lav;
