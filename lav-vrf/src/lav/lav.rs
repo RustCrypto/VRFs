@@ -1,3 +1,4 @@
+use super::lav_sampler::{lav_sampler_g_crt, lav_sampler_rq_crt_1d, lav_sampler_ternary_1d};
 use crate::lanes_plus::lanes_plus_rq::{
     lanes_plus_crt_to_rounding, lanes_plus_crt_to_rq, lanes_plus_rounding_mulq0_to_crt,
     lanes_plus_rq_crt_inner_product_nomodq, lanes_plus_rq_crt_inner_product_nomodq_ntt,
@@ -24,21 +25,6 @@ unsafe extern "C" {
         in_0: *const R_PROOF,
         rho: *mut LANES_PLUS_RHO,
     ) -> ::core::ffi::c_int;
-    fn lav_sampler_rq_crt_1d(
-        out_crt: *mut LANES_PLUS_Rq_CRT,
-        len: size_t,
-        ctx: *mut aes256ctr_ctx,
-    );
-    fn lav_sampler_ternary_1d(
-        out: *mut LANES_PLUS_Rq,
-        len: size_t,
-        ctx: *mut aes256ctr_ctx,
-    );
-    fn lav_sampler_g_crt(
-        out_crt: *mut LANES_PLUS_Rq_CRT,
-        m: *const ::core::ffi::c_uchar,
-        mlen: size_t,
-    );
 }
 pub type size_t = usize;
 pub type int16_t = i16;
