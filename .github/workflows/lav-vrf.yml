@@ -44,7 +44,7 @@ jobs:
           toolchain: ${{ matrix.rust }}
           targets: ${{ matrix.target }}
       - run: cargo build --target ${{ matrix.target }}
-      - run: cargo check --tests --target ${{ matrix.target }}
+      - run: cargo check --tests --all-features --target ${{ matrix.target }}
 
   test:
     strategy:
@@ -74,4 +74,4 @@ jobs:
       - if: matrix.target == 'i686-unknown-linux-gnu'
         run: sudo apt-get update && sudo apt-get install -y gcc-multilib
       - run: cargo test --target ${{ matrix.target }}
-      - run: cargo test --release --target ${{ matrix.target }}
+      - run: cargo test --release --all-features --target ${{ matrix.target }}

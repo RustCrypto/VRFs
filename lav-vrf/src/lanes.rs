@@ -6,4 +6,4 @@ pub mod lanes_sampler;
 mod tests;
 
 /// Modulus of the LANES polynomial ring.
-const LANES_QHAT: u64 = 67_112_897;
+pub(crate) const LANES_QHAT: u64 = 67_112_897;

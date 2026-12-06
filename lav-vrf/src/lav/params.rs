@@ -4,8 +4,9 @@ use crate::{
     lanes::lanes::{LanesPublicParams, LanesRqhat},
     lanes_plus::lanes_plus_rq::LanesPlusRqCrt,
     prg::aes256ctr::Aes256Ctr,
-    rounding::r_gen,
+    rounding::{RoundingProof, r_gen},
 };
+use core::borrow::Borrow;
 use crypto_common::{
     array::{Array, ArraySize},
     rand_core::{CryptoRng, TryCryptoRng},
@@ -13,8 +14,17 @@ use crypto_common::{
 };
 use std::sync::Arc;
 
-mod sealed {
-    pub trait Sealed {}
+pub(super) mod sealed {
+    use super::*;
+
+    pub trait Sealed {
+        type Repr: Clone + From<RoundingProof>;
+
+        fn expand<'a>(
+            proof: &'a Self::Repr,
+            params: &LanesPublicParams,
+        ) -> impl Borrow<RoundingProof> + 'a;
+    }
 }
 
 /// Compile-time parameters of a supported LaV instantiation.
@@ -29,7 +39,7 @@ pub trait ParameterSet: sealed::Sealed + Copy {
     const REJECTION_BOUND: u64;
 }
 
-/// LaV parameter set from the C reference implementation.
+/// LaV parameter set from the C reference implementation (`λ = 128` in the paper).
 ///
 /// Esgin et al. give the rationale in [§6.5 of ePrint 2022/141] (September 2023
 /// revision). The C implementation fixes [the ranks and rounding shift], [the
@@ -43,19 +53,58 @@ pub trait ParameterSet: sealed::Sealed + Copy {
 /// [the LANES parameters]: https://gitlab.com/raykzhao/lav/-/blob/6d8a10c51cbedddbc315409a2308d48d874519cd/lanes/lanes_rqhat.h#L11-28
 /// [canonical C vectors]: https://github.com/tarcieri/lav/commit/64574f85c576679eb3216ca71079829b0ede2b11
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct Lav;
+pub struct Lav128;
 
-impl sealed::Sealed for Lav {}
-impl ParameterSet for Lav {
+impl sealed::Sealed for Lav128 {
+    type Repr = RoundingProof;
+
+    fn expand<'a>(
+        proof: &'a RoundingProof,
+        _: &LanesPublicParams,
+    ) -> impl Borrow<RoundingProof> + 'a {
+        proof
+    }
+}
+impl ParameterSet for Lav128 {
     type L = U40;
     type N = U48;
     const K: u32 = 26;
     const REJECTION_BOUND: u64 = 33_523_200;
 }
 
+/// The [`Lav128`] parameters with RustCrypto's experimental lossless proof encoding.
+///
+/// Setup, key generation, VRF outputs, and proof generation use the reference
+/// algorithm. Only the proof representation differs. See the [wire format and
+/// vector provenance](https://github.com/RustCrypto/VRFs/blob/master/lav-vrf/PACKED.md).
+///
+/// ```
+/// use lav_vrf::{Lav128Packed, Proof, ProvingKey, rand_core::CryptoRng};
+///
+/// fn example(key: &ProvingKey<Lav128Packed>, rng: &mut impl CryptoRng)
+///     -> Result<(), Box<dyn std::error::Error>>
+/// {
+///     let (output, proof) = key.prove_with_rng(rng, b"message")?;
+///     let received = Proof::<Lav128Packed>::from_bytes(proof.as_bytes())?;
+///     key.verifying_key().verify(b"message", &output, &received)?;
+///     Ok(())
+/// }
+/// ```
+#[cfg(feature = "experimental-packed")]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Lav128Packed;
+
+#[cfg(feature = "experimental-packed")]
+impl ParameterSet for Lav128Packed {
+    type L = <Lav128 as ParameterSet>::L;
+    type N = <Lav128 as ParameterSet>::N;
+    const K: u32 = Lav128::K;
+    const REJECTION_BOUND: u64 = Lav128::REJECTION_BOUND;
+}
+
 /// Public setup for a parameter set. Clones share the expanded matrices.
 #[derive(Clone)]
-pub struct PublicParams<P: ParameterSet = Lav>(pub(super) Arc<Expanded<P>>);
+pub struct PublicParams<P: ParameterSet = Lav128>(pub(super) Arc<Expanded<P>>);
 
 pub(super) struct Expanded<P: ParameterSet> {
     seed: [u8; 32],

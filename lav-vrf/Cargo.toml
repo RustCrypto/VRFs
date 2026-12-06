@@ -27,7 +27,11 @@ cpufeatures = "0.3"
 ctutils = "0.4.9"
 
 [features]
+experimental-packed = []
 getrandom = ["crypto-common/getrandom"]
 
 [lints]
 workspace = true
+
+[package.metadata.docs.rs]
+all-features = true
