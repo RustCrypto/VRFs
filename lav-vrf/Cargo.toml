@@ -20,3 +20,6 @@ categories = ["algorithms", "cryptography"]
 aes = "0.9"
 ctr = "0.10"
 shake = { version = "0.1", default-features = false }
+
+[target.'cfg(any(target_arch = "x86", target_arch = "x86_64"))'.dependencies]
+cpufeatures = "0.3"

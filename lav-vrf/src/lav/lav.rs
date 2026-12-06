@@ -1,7 +1,10 @@
 use super::LAV_L;
 use super::lav_sampler::{lav_sampler_g_crt, lav_sampler_rq_crt_1d, lav_sampler_ternary_1d};
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
-use crate::{lanes_plus::lanes_plus_rq::lanes_plus_rq_crt_inner_product_nomodq, rounding::r_prove};
+use crate::{
+    UnsupportedCpu, lanes_plus::lanes_plus_rq::lanes_plus_rq_crt_inner_product_nomodq,
+    rounding::r_prove,
+};
 use crate::{
     lanes_plus::lanes_plus_rq::{
         lanes_plus_crt_to_rounding, lanes_plus_crt_to_rq, lanes_plus_rounding_mulq0_to_crt,
@@ -145,20 +148,28 @@ fn compute_w2(
     }
 }
 
+#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+cpufeatures::new!(eval_features, "avx2", "fma", "sse4.1");
+
 /// Evaluates the VRF, replacing the value and proof in `out`.
 ///
-/// # Safety
+/// # Errors
 ///
-/// The CPU must support AVX2 and FMA.
+/// Returns [`UnsupportedCpu`] if AVX2, FMA, or SSE4.1 is unavailable.
+/// The check runs before modifying `out` or advancing `ctx`.
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
-pub unsafe fn lav_eval(
+pub fn lav_eval(
     out: &mut LAV_VRF,
     pp: &LAV_PP,
     pk: &LAV_PK,
     sk: &LAV_SK,
     msg: &[u8],
     ctx: &mut aes256ctr_ctx,
-) {
+) -> Result<(), UnsupportedCpu> {
+    if !eval_features::get() {
+        return Err(UnsupportedCpu);
+    }
+
     let mut b = [LANES_PLUS_Rq_CRT::default(); LAV_L];
     let mut s = [LANES_PLUS_Rq_CRT::default(); LAV_L];
     lav_sampler_g_crt(&mut b, msg);
@@ -181,8 +192,7 @@ pub unsafe fn lav_eval(
     public_key_ntt(&mut q0t_ntt, pk);
     let mut w2 = [LANES_PLUS_Rq::default(); LAV_N];
     loop {
-        // SAFETY: the caller supplies the sampler's CPU features, and the
-        // statement and secret key both contain LAV_L polynomials.
+        // SAFETY: eval_features checked the Gaussian and rejection samplers' CPU requirements.
         unsafe { r_prove(&mut out.sigma, &pp.pp_prime, &ulp, &sk.s, ctx, Some(&rho)) };
         let z = out
             .sigma
@@ -204,7 +214,7 @@ pub unsafe fn lav_eval(
             }
         }
         if reject >> 63 == 0 {
-            break;
+            return Ok(());
         }
     }
 }

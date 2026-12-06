@@ -306,7 +306,7 @@ const PHIETA_M_SIGMA_6: u64 = 6_256_029;
 const PHIETA_SIGMA_6: u64 = 1_318_888;
 /// # Safety
 ///
-/// The CPU must support AVX2 and FMA.
+/// The CPU must support AVX2, FMA, and SSE4.1.
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 pub unsafe fn lanes_plus_prove(
     out: &mut LANES_PLUS_PROOF,

@@ -114,6 +114,7 @@ name = "lav-vrf"
 version = "0.0.1"
 dependencies = [
  "aes",
+ "cpufeatures",
  "ctr",
  "shake",
 ]
