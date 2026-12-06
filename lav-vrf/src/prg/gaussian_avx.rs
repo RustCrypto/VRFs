@@ -32,7 +32,7 @@ pub type uint32_t = u32;
 pub type int64_t = i64;
 pub type uint64_t = u64;
 #[inline]
-unsafe extern "C" fn con_sub(x: uint64_t, q: uint64_t) -> uint64_t {
+unsafe fn con_sub(x: uint64_t, q: uint64_t) -> uint64_t {
     return x
         .wrapping_sub(
             (1 as uint64_t ^ x.wrapping_sub(q) >> 63 as ::core::ffi::c_int)
@@ -40,11 +40,11 @@ unsafe extern "C" fn con_sub(x: uint64_t, q: uint64_t) -> uint64_t {
         );
 }
 #[inline]
-unsafe extern "C" fn ct_lt(x: uint64_t, y: uint64_t) -> uint64_t {
+unsafe fn ct_lt(x: uint64_t, y: uint64_t) -> uint64_t {
     return x.wrapping_sub(y);
 }
 #[inline]
-unsafe extern "C" fn load_40(mut x: *const ::core::ffi::c_uchar) -> uint64_t {
+unsafe fn load_40(mut x: *const ::core::ffi::c_uchar) -> uint64_t {
     return *x as uint64_t
         | (*x.offset(1 as ::core::ffi::c_int as isize) as uint64_t)
             << 8 as ::core::ffi::c_int
@@ -56,7 +56,7 @@ unsafe extern "C" fn load_40(mut x: *const ::core::ffi::c_uchar) -> uint64_t {
             << 32 as ::core::ffi::c_int;
 }
 #[inline]
-unsafe extern "C" fn load_24(mut x: *const ::core::ffi::c_uchar) -> uint32_t {
+unsafe fn load_24(mut x: *const ::core::ffi::c_uchar) -> uint32_t {
     return *x as uint32_t
         | (*x.offset(1 as ::core::ffi::c_int as isize) as uint32_t)
             << 8 as ::core::ffi::c_int
@@ -475,7 +475,7 @@ static mut REJ_V_MU: __m128d = unsafe {
 };
 #[inline]
 #[target_feature(enable = "avx2,fma")]
-unsafe extern "C" fn cdt_sampler(mut r: *mut ::core::ffi::c_uchar) -> __m256i {
+unsafe fn cdt_sampler(mut r: *mut ::core::ffi::c_uchar) -> __m256i {
     let mut x: __m256i = _mm256_setzero_si256();
     let mut r1: __m256i = _mm256_setzero_si256();
     let mut r2: __m256i = _mm256_setzero_si256();
@@ -512,7 +512,7 @@ unsafe extern "C" fn cdt_sampler(mut r: *mut ::core::ffi::c_uchar) -> __m256i {
 }
 #[inline]
 #[target_feature(enable = "avx2,fma")]
-unsafe extern "C" fn bernoulli_sampler(
+unsafe fn bernoulli_sampler(
     mut b: *mut uint64_t,
     mut x: __m256i,
     mut r: *mut ::core::ffi::c_uchar,
@@ -621,7 +621,7 @@ unsafe extern "C" fn bernoulli_sampler(
 }
 static mut uniform_sampler_s1_check: uint8_t = 252 as uint8_t;
 #[inline]
-unsafe extern "C" fn mod7(a: uint16_t) -> uint16_t {
+unsafe fn mod7(a: uint16_t) -> uint16_t {
     let mut c: uint16_t = (a as ::core::ffi::c_int * 9363 as ::core::ffi::c_int)
         as uint16_t;
     return (((c as ::core::ffi::c_int >> 8 as ::core::ffi::c_int)
@@ -629,7 +629,7 @@ unsafe extern "C" fn mod7(a: uint16_t) -> uint16_t {
         as uint16_t;
 }
 #[inline]
-unsafe extern "C" fn uniform_sampler_s1(
+unsafe fn uniform_sampler_s1(
     mut r: *mut ::core::ffi::c_uchar,
     mut y1: *mut __m256i,
     mut y2: *mut __m256i,
@@ -661,7 +661,7 @@ unsafe extern "C" fn uniform_sampler_s1(
     );
 }
 #[inline]
-unsafe extern "C" fn barrett(
+unsafe fn barrett(
     x: uint64_t,
     b: uint64_t,
     shift: size_t,
@@ -671,12 +671,12 @@ unsafe extern "C" fn barrett(
 }
 static mut uniform_sampler_s2_check: uint32_t = 16777068 as uint32_t;
 #[inline]
-unsafe extern "C" fn mod308(x: uint32_t) -> uint16_t {
+unsafe fn mod308(x: uint32_t) -> uint16_t {
     return barrett(x as uint64_t, 54471 as uint64_t, 24 as size_t, 308 as uint64_t)
         as uint16_t;
 }
 #[inline]
-unsafe extern "C" fn uniform_sampler_s2(
+unsafe fn uniform_sampler_s2(
     mut r: *mut ::core::ffi::c_uchar,
     mut y1: *mut __m256i,
     mut y2: *mut __m256i,
@@ -708,11 +708,11 @@ unsafe extern "C" fn uniform_sampler_s2(
 }
 static mut uniform_sampler_phieta_m_check: uint64_t = 1099510911892 as uint64_t;
 #[inline]
-unsafe extern "C" fn mod1227652(x: uint64_t) -> uint32_t {
+unsafe fn mod1227652(x: uint64_t) -> uint32_t {
     return barrett(x, 895621 as uint64_t, 40 as size_t, 1227652 as uint64_t) as uint32_t;
 }
 #[inline]
-unsafe extern "C" fn uniform_sampler_phieta_m(
+unsafe fn uniform_sampler_phieta_m(
     mut r: *mut ::core::ffi::c_uchar,
     mut y1: *mut __m256i,
     mut y2: *mut __m256i,
@@ -744,11 +744,11 @@ unsafe extern "C" fn uniform_sampler_phieta_m(
 }
 static mut uniform_sampler_phieta_check: uint64_t = 1099511537224 as uint64_t;
 #[inline]
-unsafe extern "C" fn mod258812(x: uint64_t) -> uint32_t {
+unsafe fn mod258812(x: uint64_t) -> uint32_t {
     return barrett(x, 4248302 as uint64_t, 40 as size_t, 258812 as uint64_t) as uint32_t;
 }
 #[inline]
-unsafe extern "C" fn uniform_sampler_phieta(
+unsafe fn uniform_sampler_phieta(
     mut r: *mut ::core::ffi::c_uchar,
     mut y1: *mut __m256i,
     mut y2: *mut __m256i,
@@ -778,9 +778,8 @@ unsafe extern "C" fn uniform_sampler_phieta(
             as *mut __m256i,
     );
 }
-#[unsafe(no_mangle)]
 #[target_feature(enable = "avx2,fma")]
-pub unsafe extern "C" fn gaussian_sampler_s1(
+pub unsafe fn gaussian_sampler_s1(
     mut sample: *mut int16_t,
     mut slen: uint32_t,
     mut ctx: *mut aes256ctr_ctx,
@@ -880,9 +879,8 @@ pub unsafe extern "C" fn gaussian_sampler_s1(
             ) as int16_t;
     }
 }
-#[unsafe(no_mangle)]
 #[target_feature(enable = "avx2,fma")]
-pub unsafe extern "C" fn gaussian_sampler_s2(
+pub unsafe fn gaussian_sampler_s2(
     mut sample: *mut int16_t,
     mut slen: uint32_t,
     mut ctx: *mut aes256ctr_ctx,
@@ -982,9 +980,8 @@ pub unsafe extern "C" fn gaussian_sampler_s2(
             ) as int16_t;
     }
 }
-#[unsafe(no_mangle)]
 #[target_feature(enable = "avx2,fma")]
-pub unsafe extern "C" fn gaussian_sampler_phieta_m(
+pub unsafe fn gaussian_sampler_phieta_m(
     mut sample: *mut int64_t,
     mut slen: uint32_t,
     mut ctx: *mut aes256ctr_ctx,
@@ -1084,9 +1081,8 @@ pub unsafe extern "C" fn gaussian_sampler_phieta_m(
             ) as int64_t;
     }
 }
-#[unsafe(no_mangle)]
 #[target_feature(enable = "avx2,fma")]
-pub unsafe extern "C" fn gaussian_sampler_phieta(
+pub unsafe fn gaussian_sampler_phieta(
     mut sample: *mut int64_t,
     mut slen: uint32_t,
     mut ctx: *mut aes256ctr_ctx,
@@ -1186,7 +1182,7 @@ pub unsafe extern "C" fn gaussian_sampler_phieta(
             ) as int64_t;
     }
 }
-unsafe extern "C" fn rej_bernoulli_sampler(
+unsafe fn rej_bernoulli_sampler(
     mut x: int64_t,
     mut r: *const ::core::ffi::c_uchar,
     v_k_2_inv: __m128d,
@@ -1341,7 +1337,7 @@ unsafe extern "C" fn rej_bernoulli_sampler(
                         ((1 as ::core::ffi::c_longlong) << res_exponent) as uint64_t,
                     ));
 }
-unsafe extern "C" fn rej(
+unsafe fn rej(
     x: int64_t,
     v_k_2_inv: __m128d,
     mut ctx: *mut aes256ctr_ctx,
@@ -1350,15 +1346,13 @@ unsafe extern "C" fn rej(
     unsafe { (*ctx).fill(&mut r) };
     return rej_bernoulli_sampler(x, &raw mut r as *mut ::core::ffi::c_uchar, v_k_2_inv);
 }
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rej_phieta_m(
+pub unsafe fn rej_phieta_m(
     x: int64_t,
     mut ctx: *mut aes256ctr_ctx,
 ) -> uint64_t {
     return rej(x, REJ_V_K_PHIETA_M_2_INV, ctx);
 }
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rej_phieta(
+pub unsafe fn rej_phieta(
     x: int64_t,
     mut ctx: *mut aes256ctr_ctx,
 ) -> uint64_t {

@@ -110,7 +110,7 @@ impl Kat {
         self.coefficients("pk.t", pk.t.iter_mut().flat_map(|p| &mut p.poly));
     }
 
-    fn output(&self, out: &mut LAV_VRF, z: &mut [LANES_PLUS_Rq], gamma: &mut [i64]) {
+    fn output(&self, out: &mut LAV_VRF) {
         macro_rules! polys {
             ($name:literal, $polys:expr) => {
                 self.coefficients($name, $polys.iter_mut().flat_map(|p| &mut p.poly))
@@ -122,14 +122,14 @@ impl Kat {
         polys!("sigma.t.t", t.t);
         let pi = &mut out.sigma.pi;
         self.coefficients("sigma.pi.c", &mut pi.c.poly);
-        polys!("sigma.pi.z", z);
+        polys!("sigma.pi.z", pi.z);
         self.coefficients("sigma.pi.f", &mut pi.f.poly);
         let p = &mut pi.lanes_proof;
         polys!("sigma.pi.lanes_proof.tN", p.tN);
         polys!("sigma.pi.lanes_proof.w", p.w);
         // LaV uses four of the six alpha slots in the LANES proof.
         polys!("sigma.pi.lanes_proof.alpha", p.alpha[..4]);
-        self.coefficients("sigma.pi.lanes_proof.gamma", gamma);
+        self.coefficients("sigma.pi.lanes_proof.gamma", &mut p.gamma);
         self.coefficients("sigma.pi.lanes_proof.h", &mut p.h.poly);
         self.coefficients("sigma.pi.lanes_proof.v", &mut p.v.poly);
         self.coefficients("sigma.pi.lanes_proof.v_prime", &mut p.v_prime.poly);
@@ -167,35 +167,20 @@ fn aes256ctr_reference_stream() {
 #[test]
 fn evaluate() {
     use lav_vrf::lav::lav::lav_eval;
-    use std::{ffi::c_void, slice};
-
-    struct Generated(LAV_VRF);
-    impl Drop for Generated {
-        fn drop(&mut self) {
-            unsafe extern "C" {
-                fn free(ptr: *mut c_void);
-            }
-            // lav_eval allocates these two buffers with malloc.
-            unsafe {
-                free(self.0.sigma.pi.z.cast());
-                free(self.0.sigma.pi.lanes_proof.gamma.cast());
-            }
-        }
-    }
 
     assert!(
         is_x86_feature_detected!("avx2") && is_x86_feature_detected!("fma"),
         "LaV evaluation requires AVX2 and FMA"
     );
+    let mut out = LAV_VRF::default();
     for kat in vectors(Mode::Compare) {
         let pp = kat.parameters();
         let msg = kat.bytes("msg");
         let (pk, sk) = kat.keypair(&pp);
 
-        let mut out = Generated(unsafe { mem::zeroed() });
         unsafe {
             lav_eval(
-                &mut out.0,
+                &mut out,
                 &*pp,
                 &pk,
                 &sk,
@@ -203,10 +188,8 @@ fn evaluate() {
                 msg.len(),
                 &mut kat.rng("eval_seed"),
             );
-            let z = slice::from_raw_parts_mut(out.0.sigma.pi.z, LAV_L);
-            let gamma = slice::from_raw_parts_mut(out.0.sigma.pi.lanes_proof.gamma, GAMMA_LEN);
-            kat.output(&mut out.0, z, gamma);
         }
+        kat.output(&mut out);
     }
 }
 
@@ -225,16 +208,17 @@ fn verify_reference_proofs() {
         let pp = kat.parameters();
         let mut pk: LAV_PK = unsafe { mem::zeroed() };
         kat.public_key(&mut pk);
-        let mut out: LAV_VRF = unsafe { mem::zeroed() };
-        let mut z = [LANES_PLUS_Rq { poly: [0; 32] }; LAV_L];
-        let mut gamma = [0; GAMMA_LEN];
-        kat.output(&mut out, &mut z, &mut gamma);
-        out.sigma.pi.z = z.as_mut_ptr();
-        out.sigma.pi.lanes_proof.gamma = gamma.as_mut_ptr();
+        let mut out = LAV_VRF::default();
+        out.sigma.pi.z.resize(LAV_L, LANES_PLUS_Rq::default());
+        out.sigma.pi.lanes_proof.gamma.resize(GAMMA_LEN, 0);
+        kat.output(&mut out);
 
+        let verify_proof = |msg: &[u8], out: &LAV_VRF| unsafe {
+            lav_verify(&*pp, &pk, msg.as_ptr(), msg.len(), out)
+        };
         let verify = |name: &str, msg: &[u8], out: &LAV_VRF| {
             let expected = kat.fields[name].parse::<i32>().unwrap();
-            let actual = unsafe { lav_verify(&*pp, &pk, msg.as_ptr(), msg.len(), out) };
+            let actual = verify_proof(msg, out);
             assert_eq!(actual, expected, "KAT {} {name}", kat.count);
         };
         let mut msg = kat.bytes("msg");
@@ -244,5 +228,18 @@ fn verify_reference_proofs() {
         msg.pop();
         out.v.poly[0] ^= 1;
         verify("verify_v0_xor_1", &msg, &out);
+        out.v.poly[0] ^= 1;
+
+        // Check both sides of each length using an otherwise valid reference proof.
+        let last_z = out.sigma.pi.z.pop().unwrap();
+        assert_eq!(verify_proof(&msg, &out), 0);
+        out.sigma.pi.z.extend([last_z, last_z]);
+        assert_eq!(verify_proof(&msg, &out), 0);
+        out.sigma.pi.z.pop();
+
+        let last_gamma = out.sigma.pi.lanes_proof.gamma.pop().unwrap();
+        assert_eq!(verify_proof(&msg, &out), 0);
+        out.sigma.pi.lanes_proof.gamma.extend([last_gamma, last_gamma]);
+        assert_eq!(verify_proof(&msg, &out), 0);
     }
 }

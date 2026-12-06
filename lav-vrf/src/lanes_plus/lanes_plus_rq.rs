@@ -3,12 +3,12 @@ pub type int32_t = i32;
 pub type uint32_t = u32;
 pub type int64_t = i64;
 pub type uint64_t = u64;
-#[derive(Copy, Clone)]
+#[derive(Copy, Clone, Default)]
 #[repr(C)]
 pub struct LANES_PLUS_Rq {
     pub poly: [int64_t; 32],
 }
-#[derive(Copy, Clone)]
+#[derive(Copy, Clone, Default)]
 #[repr(C)]
 pub struct LANES_PLUS_Rq_CRT {
     pub poly_q0: [int32_t; 32],

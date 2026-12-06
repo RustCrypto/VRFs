@@ -1,106 +1,31 @@
 use super::lav_sampler::{lav_sampler_g_crt, lav_sampler_rq_crt_1d, lav_sampler_ternary_1d};
-use crate::lanes_plus::lanes_plus_rq::{
-    lanes_plus_crt_to_rounding, lanes_plus_crt_to_rq, lanes_plus_rounding_mulq0_to_crt,
-    lanes_plus_rq_crt_inner_product_nomodq, lanes_plus_rq_crt_inner_product_nomodq_ntt,
-    lanes_plus_rq_crt_inner_product_ntt, lanes_plus_rq_crt_mul_ntt, lanes_plus_rq_crt_sub,
-    lanes_plus_rq_to_crt, rp_intt, rp_ntt,
+use crate::{
+    lanes_plus::lanes_plus_rq::{
+        lanes_plus_crt_to_rounding, lanes_plus_crt_to_rq, lanes_plus_rounding_mulq0_to_crt,
+        lanes_plus_rq_crt_inner_product_nomodq_ntt, lanes_plus_rq_crt_inner_product_ntt,
+        lanes_plus_rq_crt_mul_ntt, lanes_plus_rq_crt_sub, lanes_plus_rq_to_crt, rp_intt, rp_ntt,
+    },
+    rounding::{r_gen, r_ver},
+};
+#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+use crate::{lanes_plus::lanes_plus_rq::lanes_plus_rq_crt_inner_product_nomodq, rounding::r_prove};
+
+pub use crate::{
+    lanes::lanes::{LANES_COM_PUB, LANES_PP, LANES_PROOF, LANES_Rqhat, LANES_Rqhat_16},
+    lanes_plus::{
+        lanes_plus::{LANES_PLUS_COM_PUB, LANES_PLUS_PP, LANES_PLUS_PROOF, LANES_PLUS_RHO},
+        lanes_plus_rq::{LANES_PLUS_Rq, LANES_PLUS_Rq_CRT},
+    },
+    prg::aes256ctr::Aes256Ctr as aes256ctr_ctx,
+    rounding::{R_PP, R_PROOF, R_ULP},
 };
 
-pub use crate::lanes_plus::lanes_plus_rq::{LANES_PLUS_Rq, LANES_PLUS_Rq_CRT};
-pub use crate::prg::aes256ctr::Aes256Ctr as aes256ctr_ctx;
-
-unsafe extern "C" {
-    fn r_gen(pp: *mut R_PP, ctx: *mut aes256ctr_ctx);
-    fn r_prove(
-        out: *mut R_PROOF,
-        pp: *const R_PP,
-        ulp: *const R_ULP,
-        s: *const LANES_PLUS_Rq,
-        ctx: *mut aes256ctr_ctx,
-        rho: *mut LANES_PLUS_RHO,
-    );
-    fn r_ver(
-        pp: *const R_PP,
-        ulp: *const R_ULP,
-        in_0: *const R_PROOF,
-        rho: *mut LANES_PLUS_RHO,
-    ) -> ::core::ffi::c_int;
-}
 pub type size_t = usize;
 pub type int16_t = i16;
 pub type uint16_t = u16;
 pub type int32_t = i32;
 pub type int64_t = i64;
 pub type uint64_t = u64;
-#[derive(Copy, Clone)]
-#[repr(C)]
-pub struct LANES_Rqhat {
-    pub poly: [int64_t; 128],
-}
-#[derive(Copy, Clone)]
-#[repr(C)]
-pub struct LANES_Rqhat_16 {
-    pub poly: [int16_t; 128],
-}
-#[derive(Copy, Clone)]
-#[repr(C)]
-pub struct LANES_PP {
-    pub B0: [[LANES_Rqhat; 22]; 7],
-    pub b: [[LANES_Rqhat; 22]; 9],
-}
-#[derive(Copy, Clone)]
-#[repr(C)]
-pub struct LANES_COM_PUB {
-    pub t0: [LANES_Rqhat; 7],
-    pub t: [LANES_Rqhat; 6],
-}
-#[derive(Copy, Clone)]
-#[repr(C)]
-pub struct LANES_PROOF {
-    pub tN: [LANES_Rqhat; 3],
-    pub w: [LANES_Rqhat; 7],
-    pub alpha: [LANES_Rqhat; 6],
-    pub gamma: *mut int64_t,
-    pub h: LANES_Rqhat,
-    pub v: LANES_Rqhat,
-    pub v_prime: LANES_Rqhat,
-    pub c: LANES_Rqhat_16,
-    pub z: [LANES_Rqhat_16; 22],
-}
-pub type LANES_PLUS_PP = LANES_PP;
-pub type LANES_PLUS_COM_PUB = LANES_COM_PUB;
-#[derive(Copy, Clone)]
-#[repr(C)]
-pub struct LANES_PLUS_PROOF {
-    pub lanes_proof: LANES_PROOF,
-    pub c: LANES_PLUS_Rq,
-    pub z: *mut LANES_PLUS_Rq,
-    pub f: LANES_PLUS_Rq,
-}
-#[derive(Copy, Clone)]
-#[repr(C)]
-pub struct LANES_PLUS_RHO {
-    pub rho: *mut ::core::ffi::c_uchar,
-    pub rho_len: size_t,
-    pub extra: *const ::core::ffi::c_void,
-    pub callback: Option<
-        unsafe extern "C" fn(*mut ::core::ffi::c_void, *const ::core::ffi::c_void) -> (),
-    >,
-}
-pub type R_PP = LANES_PLUS_PP;
-#[derive(Copy, Clone)]
-#[repr(C)]
-pub struct R_ULP {
-    pub B_crt: *const LANES_PLUS_Rq_CRT,
-    pub v: *const LANES_PLUS_Rq,
-    pub dim: size_t,
-}
-#[derive(Copy, Clone)]
-#[repr(C)]
-pub struct R_PROOF {
-    pub t: LANES_PLUS_COM_PUB,
-    pub pi: LANES_PLUS_PROOF,
-}
 #[derive(Copy, Clone)]
 #[repr(C)]
 pub struct LAV_PP {
@@ -117,24 +42,20 @@ pub struct LAV_SK {
 pub struct LAV_PK {
     pub t: [LANES_PLUS_Rq; 48],
 }
-#[derive(Copy, Clone)]
-#[repr(C)]
+/// A LaV output and its proof. The proof owns its coefficient buffers.
+#[derive(Clone, Default)]
 pub struct LAV_VRF {
     pub v: LANES_PLUS_Rq,
     pub sigma: R_PROOF,
 }
 #[inline]
-unsafe extern "C" fn ct_lt(x: uint64_t, y: uint64_t) -> uint64_t {
+#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+unsafe fn ct_lt(x: uint64_t, y: uint64_t) -> uint64_t {
     return x.wrapping_sub(y);
 }
 #[inline]
-unsafe extern "C" fn store_16(mut x: *mut ::core::ffi::c_uchar, c: uint16_t) {
-    *x = c as ::core::ffi::c_uchar;
-    *x.offset(1 as ::core::ffi::c_int as isize) = (c as ::core::ffi::c_int
-        >> 8 as ::core::ffi::c_int) as ::core::ffi::c_uchar;
-}
-#[inline]
-unsafe extern "C" fn norm_check(
+#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+unsafe fn norm_check(
     mut z: *const LANES_PLUS_Rq,
     len: size_t,
     bound: uint64_t,
@@ -220,7 +141,7 @@ pub unsafe fn lav_keygen(
     }
 }
 #[inline]
-unsafe extern "C" fn power2round(
+unsafe fn power2round(
     mut a0: *mut int64_t,
     a: int64_t,
     D: size_t,
@@ -231,14 +152,13 @@ unsafe extern "C" fn power2round(
     *a0 = a - (a1 << D);
     return a1;
 }
-unsafe extern "C" fn eval_callback(
-    mut out: *mut ::core::ffi::c_void,
-    mut in_0: *const ::core::ffi::c_void,
+#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+unsafe fn eval_callback(
+    out: &mut [u8],
+    extra: *const ::core::ffi::c_void,
+    y_crt: &[LANES_PLUS_Rq_CRT],
 ) {
-    let mut rho: *mut LANES_PLUS_RHO = out as *mut LANES_PLUS_RHO;
-    let mut A_crt: *mut [LANES_PLUS_Rq_CRT; 40] = (*rho).extra
-        as *mut [LANES_PLUS_Rq_CRT; 40];
-    let mut y_crt: *mut LANES_PLUS_Rq_CRT = in_0 as *mut LANES_PLUS_Rq_CRT;
+    let A_crt = extra.cast::<[LANES_PLUS_Rq_CRT; 40]>();
     let mut Ay_crt_ntt: LANES_PLUS_Rq_CRT = LANES_PLUS_Rq_CRT {
         poly_q0: [0; 32],
         poly_p: [0; 32],
@@ -247,21 +167,13 @@ unsafe extern "C" fn eval_callback(
     let mut i: size_t = 0;
     let mut j: size_t = 0;
     let mut tmp: int64_t = 0;
-    let mut buf: *mut ::core::ffi::c_uchar = (*rho).rho;
     let mut y_crt_ntt: [LANES_PLUS_Rq_CRT; 40] = [LANES_PLUS_Rq_CRT {
         poly_q0: [0; 32],
         poly_p: [0; 32],
     }; 40];
     i = 0 as size_t;
     while i < 40 as size_t {
-        j = 0 as size_t;
-        while j < 32 as size_t {
-            y_crt_ntt[i as usize].poly_q0[j as usize] = (*y_crt.offset(i as isize))
-                .poly_q0[j as usize];
-            y_crt_ntt[i as usize].poly_p[j as usize] = (*y_crt.offset(i as isize))
-                .poly_p[j as usize];
-            j = j.wrapping_add(1);
-        }
+        y_crt_ntt[i] = y_crt[i];
         rp_ntt(
             &raw mut (*(&raw mut y_crt_ntt as *mut LANES_PLUS_Rq_CRT).offset(i as isize))
                 .poly_p as *mut int64_t,
@@ -272,7 +184,7 @@ unsafe extern "C" fn eval_callback(
     while i < 48 as size_t {
         lanes_plus_rq_crt_inner_product_ntt(
             &raw mut Ay_crt_ntt,
-            &raw mut *A_crt.offset(i as isize) as *mut LANES_PLUS_Rq_CRT,
+            A_crt.add(i).cast::<LANES_PLUS_Rq_CRT>(),
             &raw mut y_crt_ntt as *mut LANES_PLUS_Rq_CRT,
             40 as size_t,
         );
@@ -280,18 +192,16 @@ unsafe extern "C" fn eval_callback(
         lanes_plus_crt_to_rq(&raw mut w, &raw mut Ay_crt_ntt);
         j = 0 as size_t;
         while j < 32 as size_t {
-            store_16(
-                buf,
-                power2round(&raw mut tmp, w.poly[j as usize], lav_k) as uint16_t,
-            );
-            buf = buf.offset(2 as ::core::ffi::c_int as isize);
+            let high = power2round(&raw mut tmp, w.poly[j], lav_k) as u16;
+            let offset = 2 * (32 * i + j);
+            out[offset..offset + 2].copy_from_slice(&high.to_le_bytes());
             j = j.wrapping_add(1);
         }
         i = i.wrapping_add(1);
     }
 }
 #[inline]
-unsafe extern "C" fn compute_w2(
+unsafe fn compute_w2(
     mut w2: *mut LANES_PLUS_Rq,
     mut A_crt: *const [LANES_PLUS_Rq_CRT; 40],
     mut z: *const LANES_PLUS_Rq,
@@ -353,9 +263,19 @@ unsafe extern "C" fn compute_w2(
         i = i.wrapping_add(1);
     }
 }
+#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 static mut w2_hat_bound: uint64_t = 33523200 as uint64_t;
+
+/// Evaluates the VRF, replacing the value and proof in `out`.
+///
+/// # Safety
+///
+/// The CPU must support AVX2 and FMA. The parameter and key pointers must be
+/// valid for reads and `ctx` must be valid for exclusive access. When `mlen`
+/// is nonzero, `m` must be readable for `mlen` bytes.
+#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 pub unsafe fn lav_eval(
-    mut out: *mut LAV_VRF,
+    out: &mut LAV_VRF,
     mut pp: *const LAV_PP,
     mut pk: *const LAV_PK,
     mut sk: *const LAV_SK,
@@ -397,25 +317,18 @@ pub unsafe fn lav_eval(
         &raw mut s_crt as *mut LANES_PLUS_Rq_CRT,
         40 as size_t,
     );
-    lanes_plus_crt_to_rounding(&raw mut (*out).v, &raw mut bs_crt);
+    lanes_plus_crt_to_rounding(&raw mut out.v, &raw mut bs_crt);
     let mut ulp: R_ULP = R_ULP {
         B_crt: &raw mut b_crt as *mut LANES_PLUS_Rq_CRT,
-        v: &raw mut (*out).v,
+        v: &raw mut out.v,
         dim: 40 as size_t,
     };
-    let mut rho: LANES_PLUS_RHO = LANES_PLUS_RHO {
-        rho: ::core::ptr::null_mut::<::core::ffi::c_uchar>(),
+    let rho = LANES_PLUS_RHO {
         rho_len: (2 as ::core::ffi::c_int * 48 as ::core::ffi::c_int
             * 32 as ::core::ffi::c_int) as size_t,
         extra: &raw const (*pp).A_crt as *const [LANES_PLUS_Rq_CRT; 40]
             as *const ::core::ffi::c_void,
-        callback: Some(
-            eval_callback
-                as unsafe extern "C" fn(
-                    *mut ::core::ffi::c_void,
-                    *const ::core::ffi::c_void,
-                ) -> (),
-        ),
+        callback: eval_callback,
     };
     i = 0 as size_t;
     while i < 48 as size_t {
@@ -432,18 +345,18 @@ pub unsafe fn lav_eval(
     }
     loop {
         r_prove(
-            &raw mut (*out).sigma,
+            &mut out.sigma,
             &raw const (*pp).pp_prime,
             &raw mut ulp,
             &raw const (*sk).s as *const LANES_PLUS_Rq,
             ctx,
-            &raw mut rho,
+            Some(&rho),
         );
         compute_w2(
             &raw mut w2_hat_2k as *mut LANES_PLUS_Rq,
             &raw const (*pp).A_crt as *const [LANES_PLUS_Rq_CRT; 40],
-            (*out).sigma.pi.z,
-            &raw mut (*out).sigma.pi.c,
+            out.sigma.pi.z.as_ptr(),
+            &mut out.sigma.pi.c,
             &raw mut q0t_crt_ntt as *mut LANES_PLUS_Rq_CRT,
         );
         i = 0 as size_t;
@@ -472,29 +385,22 @@ pub unsafe fn lav_eval(
         }
     };
 }
-unsafe extern "C" fn ver_callback(
-    mut out: *mut ::core::ffi::c_void,
-    mut in_0: *const ::core::ffi::c_void,
+unsafe fn ver_callback(
+    out: &mut [u8],
+    extra: *const ::core::ffi::c_void,
+    _: &[LANES_PLUS_Rq_CRT],
 ) {
-    let mut rho: *mut LANES_PLUS_RHO = out as *mut LANES_PLUS_RHO;
-    let mut w2_prime: *mut LANES_PLUS_Rq = (*rho).extra as *mut LANES_PLUS_Rq;
+    let w2_prime = extra.cast::<LANES_PLUS_Rq>();
     let mut i: size_t = 0;
     let mut j: size_t = 0;
     let mut tmp: int64_t = 0;
-    let mut buf: *mut ::core::ffi::c_uchar = (*rho).rho;
     i = 0 as size_t;
     while i < 48 as size_t {
         j = 0 as size_t;
         while j < 32 as size_t {
-            store_16(
-                buf,
-                power2round(
-                    &raw mut tmp,
-                    (*w2_prime.offset(i as isize)).poly[j as usize],
-                    lav_k,
-                ) as uint16_t,
-            );
-            buf = buf.offset(2 as ::core::ffi::c_int as isize);
+            let high = power2round(&raw mut tmp, (*w2_prime.add(i)).poly[j], lav_k) as u16;
+            let offset = 2 * (32 * i + j);
+            out[offset..offset + 2].copy_from_slice(&high.to_le_bytes());
             j = j.wrapping_add(1);
         }
         i = i.wrapping_add(1);
@@ -505,7 +411,7 @@ pub unsafe fn lav_verify(
     mut pk: *const LAV_PK,
     mut m: *const ::core::ffi::c_uchar,
     mlen: size_t,
-    mut in_0: *const LAV_VRF,
+    in_0: &LAV_VRF,
 ) -> ::core::ffi::c_int {
     let mut b_crt: [LANES_PLUS_Rq_CRT; 40] = [LANES_PLUS_Rq_CRT {
         poly_q0: [0; 32],
@@ -517,6 +423,9 @@ pub unsafe fn lav_verify(
     }; 48];
     let mut w2_prime: [LANES_PLUS_Rq; 48] = [LANES_PLUS_Rq { poly: [0; 32] }; 48];
     let mut i: size_t = 0;
+    if in_0.sigma.pi.z.len() != b_crt.len() {
+        return 0;
+    }
     lav_sampler_g_crt(&raw mut b_crt as *mut LANES_PLUS_Rq_CRT, m, mlen);
     i = 0 as size_t;
     while i < 48 as size_t {
@@ -534,32 +443,25 @@ pub unsafe fn lav_verify(
     compute_w2(
         &raw mut w2_prime as *mut LANES_PLUS_Rq,
         &raw const (*pp).A_crt as *const [LANES_PLUS_Rq_CRT; 40],
-        (*in_0).sigma.pi.z,
-        &raw const (*in_0).sigma.pi.c,
+        in_0.sigma.pi.z.as_ptr(),
+        &raw const in_0.sigma.pi.c,
         &raw mut q0t_crt_ntt as *mut LANES_PLUS_Rq_CRT,
     );
     let mut ulp: R_ULP = R_ULP {
         B_crt: &raw mut b_crt as *mut LANES_PLUS_Rq_CRT,
-        v: &raw const (*in_0).v,
+        v: &raw const in_0.v,
         dim: 40 as size_t,
     };
-    let mut rho: LANES_PLUS_RHO = LANES_PLUS_RHO {
-        rho: ::core::ptr::null_mut::<::core::ffi::c_uchar>(),
+    let rho = LANES_PLUS_RHO {
         rho_len: (2 as ::core::ffi::c_int * 48 as ::core::ffi::c_int
             * 32 as ::core::ffi::c_int) as size_t,
         extra: &raw mut w2_prime as *mut LANES_PLUS_Rq as *const ::core::ffi::c_void,
-        callback: Some(
-            ver_callback
-                as unsafe extern "C" fn(
-                    *mut ::core::ffi::c_void,
-                    *const ::core::ffi::c_void,
-                ) -> (),
-        ),
+        callback: ver_callback,
     };
     return r_ver(
         &raw const (*pp).pp_prime,
         &raw mut ulp,
-        &raw const (*in_0).sigma,
-        &raw mut rho,
+        &in_0.sigma,
+        Some(&rho),
     );
 }

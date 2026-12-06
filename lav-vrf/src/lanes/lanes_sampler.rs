@@ -1,3 +1,5 @@
+pub use super::lanes_rqhat::{LANES_Rqhat, LANES_Rqhat_16};
+
 pub use crate::prg::aes256ctr::Aes256Ctr as aes256ctr_ctx;
 
 pub type size_t = usize;
@@ -6,23 +8,13 @@ pub type int16_t = i16;
 pub type uint32_t = u32;
 pub type int64_t = i64;
 pub type uint64_t = u64;
-#[derive(Copy, Clone)]
-#[repr(C)]
-pub struct LANES_Rqhat {
-    pub poly: [int64_t; 128],
-}
-#[derive(Copy, Clone)]
-#[repr(C)]
-pub struct LANES_Rqhat_16 {
-    pub poly: [int16_t; 128],
-}
 static mut lanes_qhat: uint64_t = 67112897 as uint64_t;
 #[inline]
-unsafe extern "C" fn ct_lt(x: uint64_t, y: uint64_t) -> uint64_t {
+unsafe fn ct_lt(x: uint64_t, y: uint64_t) -> uint64_t {
     return x.wrapping_sub(y);
 }
 #[inline]
-unsafe extern "C" fn load_48(mut x: *const ::core::ffi::c_uchar) -> uint64_t {
+unsafe fn load_48(mut x: *const ::core::ffi::c_uchar) -> uint64_t {
     return *x as uint64_t
         | (*x.offset(1 as ::core::ffi::c_int as isize) as uint64_t)
             << 8 as ::core::ffi::c_int
@@ -36,7 +28,7 @@ unsafe extern "C" fn load_48(mut x: *const ::core::ffi::c_uchar) -> uint64_t {
             << 40 as ::core::ffi::c_int;
 }
 #[inline]
-unsafe extern "C" fn load_32(mut x: *const ::core::ffi::c_uchar) -> uint32_t {
+unsafe fn load_32(mut x: *const ::core::ffi::c_uchar) -> uint32_t {
     return *x as uint32_t
         | (*x.offset(1 as ::core::ffi::c_int as isize) as uint32_t)
             << 8 as ::core::ffi::c_int
@@ -46,7 +38,7 @@ unsafe extern "C" fn load_32(mut x: *const ::core::ffi::c_uchar) -> uint32_t {
             << 24 as ::core::ffi::c_int;
 }
 #[inline]
-unsafe extern "C" fn lanes_plantard(
+unsafe fn lanes_plantard(
     a: uint64_t,
     b: uint64_t,
     r: uint64_t,
@@ -57,7 +49,7 @@ unsafe extern "C" fn lanes_plantard(
         >> 32 as ::core::ffi::c_int;
 }
 #[inline]
-unsafe extern "C" fn lanes_plantard_const(
+unsafe fn lanes_plantard_const(
     a: uint64_t,
     b: uint64_t,
     q: uint64_t,
@@ -65,16 +57,16 @@ unsafe extern "C" fn lanes_plantard_const(
     return lanes_plantard(a, b, 1 as uint64_t, q);
 }
 #[inline]
-unsafe extern "C" fn lanes_modqhat_plantard_const(a: uint64_t, b: uint64_t) -> uint64_t {
+unsafe fn lanes_modqhat_plantard_const(a: uint64_t, b: uint64_t) -> uint64_t {
     return lanes_plantard_const(a, b, lanes_qhat);
 }
 #[inline]
-unsafe extern "C" fn lanes_modqhat(a: uint64_t) -> uint64_t {
+unsafe fn lanes_modqhat(a: uint64_t) -> uint64_t {
     return lanes_modqhat_plantard_const(a, 274861388769 as uint64_t);
 }
 static mut sampler_zzqhat_check: uint32_t = 4228112511 as uint32_t;
 #[inline]
-unsafe extern "C" fn lanes_sampler_zzqhat(
+unsafe fn lanes_sampler_zzqhat(
     mut buf: *mut uint8_t,
     mut buf_head: *mut *mut uint8_t,
     mut buf_rem: *mut size_t,
@@ -99,8 +91,7 @@ unsafe extern "C" fn lanes_sampler_zzqhat(
     }
     return lanes_modqhat(x as uint64_t) as uint32_t;
 }
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn lanes_sampler_rqhat(
+pub unsafe fn lanes_sampler_rqhat(
     mut out: *mut int64_t,
     len: size_t,
     mut ctx: *mut aes256ctr_ctx,
@@ -120,8 +111,7 @@ pub unsafe extern "C" fn lanes_sampler_rqhat(
         i = i.wrapping_add(1);
     }
 }
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn lanes_sampler_rqhat_1d(
+pub unsafe fn lanes_sampler_rqhat_1d(
     mut out: *mut LANES_Rqhat,
     len: size_t,
     mut ctx: *mut aes256ctr_ctx,
@@ -146,8 +136,7 @@ pub unsafe extern "C" fn lanes_sampler_rqhat_1d(
         i = i.wrapping_add(1);
     }
 }
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn lanes_sampler_c(
+pub unsafe fn lanes_sampler_c(
     mut out: *mut LANES_Rqhat_16,
     mut ctx: *mut aes256ctr_ctx,
 ) {

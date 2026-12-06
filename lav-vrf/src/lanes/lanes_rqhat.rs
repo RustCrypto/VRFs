@@ -12,11 +12,21 @@ pub struct LANES_Rqhat {
 pub struct LANES_Rqhat_16 {
     pub poly: [int16_t; 128],
 }
+impl Default for LANES_Rqhat {
+    fn default() -> Self {
+        Self { poly: [0; 128] }
+    }
+}
+impl Default for LANES_Rqhat_16 {
+    fn default() -> Self {
+        Self { poly: [0; 128] }
+    }
+}
 static mut lanes_qhat: uint64_t = 67112897 as uint64_t;
 static mut lanes_subring_size: size_t = (128 as ::core::ffi::c_int
     / 32 as ::core::ffi::c_int) as size_t;
 #[inline]
-unsafe extern "C" fn con_sub(x: uint64_t, q: uint64_t) -> uint64_t {
+unsafe fn con_sub(x: uint64_t, q: uint64_t) -> uint64_t {
     return x
         .wrapping_sub(
             (1 as uint64_t ^ x.wrapping_sub(q) >> 63 as ::core::ffi::c_int)
@@ -24,11 +34,11 @@ unsafe extern "C" fn con_sub(x: uint64_t, q: uint64_t) -> uint64_t {
         );
 }
 #[inline]
-unsafe extern "C" fn con_add(x: uint64_t, q: uint64_t) -> uint64_t {
+unsafe fn con_add(x: uint64_t, q: uint64_t) -> uint64_t {
     return x.wrapping_add((x >> 63 as ::core::ffi::c_int).wrapping_neg() & q);
 }
 #[inline]
-unsafe extern "C" fn lanes_plantard(
+unsafe fn lanes_plantard(
     a: uint64_t,
     b: uint64_t,
     r: uint64_t,
@@ -39,7 +49,7 @@ unsafe extern "C" fn lanes_plantard(
         >> 32 as ::core::ffi::c_int;
 }
 #[inline]
-unsafe extern "C" fn lanes_plantard_const(
+unsafe fn lanes_plantard_const(
     a: uint64_t,
     b: uint64_t,
     q: uint64_t,
@@ -47,19 +57,19 @@ unsafe extern "C" fn lanes_plantard_const(
     return lanes_plantard(a, b, 1 as uint64_t, q);
 }
 #[inline]
-unsafe extern "C" fn lanes_modqhat_plantard(a: uint64_t, b: uint64_t) -> uint64_t {
+unsafe fn lanes_modqhat_plantard(a: uint64_t, b: uint64_t) -> uint64_t {
     return lanes_plantard(a, b, 4458602998682878017 as uint64_t, lanes_qhat);
 }
 #[inline]
-unsafe extern "C" fn lanes_modqhat_plantard_const(a: uint64_t, b: uint64_t) -> uint64_t {
+unsafe fn lanes_modqhat_plantard_const(a: uint64_t, b: uint64_t) -> uint64_t {
     return lanes_plantard_const(a, b, lanes_qhat);
 }
 #[inline]
-unsafe extern "C" fn lanes_modqhat(a: uint64_t) -> uint64_t {
+unsafe fn lanes_modqhat(a: uint64_t) -> uint64_t {
     return lanes_modqhat_plantard_const(a, 274861388769 as uint64_t);
 }
 #[inline]
-unsafe extern "C" fn lanes_modqhat_plantard_convert(a: uint64_t) -> uint64_t {
+unsafe fn lanes_modqhat_plantard_convert(a: uint64_t) -> uint64_t {
     return lanes_modqhat_plantard_const(a, 5855145954016288630 as uint64_t);
 }
 static mut l_inv: uint64_t = 1292252848315686915 as uint64_t;
@@ -131,8 +141,7 @@ static mut zeta_rqhat_inv: [uint64_t; 32] = [
     2950393481241358572 as ::core::ffi::c_ulonglong,
     14630998435257196730 as ::core::ffi::c_ulonglong,
 ];
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn lanes_rqhat_ntt(mut a: *mut LANES_Rqhat) {
+pub unsafe fn lanes_rqhat_ntt(mut a: *mut LANES_Rqhat) {
     let mut t: size_t = (128 as ::core::ffi::c_int >> 1 as ::core::ffi::c_int) as size_t;
     let mut m: size_t = 0;
     let mut i: size_t = 0;
@@ -187,8 +196,7 @@ pub unsafe extern "C" fn lanes_rqhat_ntt(mut a: *mut LANES_Rqhat) {
         m <<= 1 as ::core::ffi::c_int;
     }
 }
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn lanes_rqhat_intt(mut a: *mut LANES_Rqhat) {
+pub unsafe fn lanes_rqhat_intt(mut a: *mut LANES_Rqhat) {
     let mut t: size_t = lanes_subring_size;
     let mut m: size_t = 0;
     let mut i: size_t = 0;
@@ -247,7 +255,7 @@ pub unsafe extern "C" fn lanes_rqhat_intt(mut a: *mut LANES_Rqhat) {
     }
 }
 #[inline]
-unsafe extern "C" fn mul_4_plus(
+unsafe fn mul_4_plus(
     mut out: *mut int64_t,
     mut a: *const int64_t,
     mut b: *const int64_t,
@@ -364,7 +372,7 @@ unsafe extern "C" fn mul_4_plus(
     ) as int64_t;
 }
 #[inline]
-unsafe extern "C" fn mul_4_minus(
+unsafe fn mul_4_minus(
     mut out: *mut int64_t,
     mut a: *const int64_t,
     mut b: *const int64_t,
@@ -483,8 +491,7 @@ unsafe extern "C" fn mul_4_minus(
             ),
     ) as int64_t;
 }
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn lanes_rqhat_mul(
+pub unsafe fn lanes_rqhat_mul(
     mut out: *mut LANES_Rqhat,
     mut a: *const LANES_Rqhat,
     mut b: *const LANES_Rqhat,
@@ -536,8 +543,7 @@ pub unsafe extern "C" fn lanes_rqhat_mul(
         i = i.wrapping_add(1);
     }
 }
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn lanes_rqhat_add_nomodqhat(
+pub unsafe fn lanes_rqhat_add_nomodqhat(
     mut out: *mut LANES_Rqhat,
     mut a: *const LANES_Rqhat,
     mut b: *const LANES_Rqhat,
@@ -549,8 +555,7 @@ pub unsafe extern "C" fn lanes_rqhat_add_nomodqhat(
         i = i.wrapping_add(1);
     }
 }
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn lanes_rqhat_sub_nomodqhat(
+pub unsafe fn lanes_rqhat_sub_nomodqhat(
     mut out: *mut LANES_Rqhat,
     mut a: *const LANES_Rqhat,
     mut b: *const LANES_Rqhat,
@@ -564,7 +569,7 @@ pub unsafe extern "C" fn lanes_rqhat_sub_nomodqhat(
         i = i.wrapping_add(1);
     }
 }
-unsafe extern "C" fn lanes_rqhat_inner_product_nomodqhat(
+unsafe fn lanes_rqhat_inner_product_nomodqhat(
     mut out: *mut LANES_Rqhat,
     mut a: *const LANES_Rqhat,
     mut b: *const LANES_Rqhat,
@@ -580,8 +585,7 @@ unsafe extern "C" fn lanes_rqhat_inner_product_nomodqhat(
         i = i.wrapping_add(1);
     }
 }
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn lanes_rqhat_modqhat(mut a: *mut LANES_Rqhat) {
+pub unsafe fn lanes_rqhat_modqhat(mut a: *mut LANES_Rqhat) {
     let mut i: size_t = 0;
     i = 0 as size_t;
     while i < 128 as size_t {
@@ -590,8 +594,7 @@ pub unsafe extern "C" fn lanes_rqhat_modqhat(mut a: *mut LANES_Rqhat) {
         i = i.wrapping_add(1);
     }
 }
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn lanes_rqhat_add(
+pub unsafe fn lanes_rqhat_add(
     mut out: *mut LANES_Rqhat,
     mut a: *const LANES_Rqhat,
     mut b: *const LANES_Rqhat,
@@ -599,8 +602,7 @@ pub unsafe extern "C" fn lanes_rqhat_add(
     lanes_rqhat_add_nomodqhat(out, a, b);
     lanes_rqhat_modqhat(out);
 }
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn lanes_rqhat_sub(
+pub unsafe fn lanes_rqhat_sub(
     mut out: *mut LANES_Rqhat,
     mut a: *const LANES_Rqhat,
     mut b: *const LANES_Rqhat,
@@ -608,8 +610,7 @@ pub unsafe extern "C" fn lanes_rqhat_sub(
     lanes_rqhat_sub_nomodqhat(out, a, b);
     lanes_rqhat_modqhat(out);
 }
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn lanes_rqhat_inner_product_nomodqhat_B0(
+pub unsafe fn lanes_rqhat_inner_product_nomodqhat_B0(
     mut out: *mut LANES_Rqhat,
     mut B0vec: *const LANES_Rqhat,
     mut x: *const LANES_Rqhat,
@@ -624,8 +625,7 @@ pub unsafe extern "C" fn lanes_rqhat_inner_product_nomodqhat_B0(
     );
     lanes_rqhat_add_nomodqhat(out, x.offset(index as isize), out);
 }
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn lanes_rqhat_inner_product_B0(
+pub unsafe fn lanes_rqhat_inner_product_B0(
     mut out: *mut LANES_Rqhat,
     mut B0vec: *const LANES_Rqhat,
     mut x: *const LANES_Rqhat,
@@ -634,8 +634,7 @@ pub unsafe extern "C" fn lanes_rqhat_inner_product_B0(
     lanes_rqhat_inner_product_nomodqhat_B0(out, B0vec, x, index);
     lanes_rqhat_modqhat(out);
 }
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn lanes_rqhat_inner_product_nomodqhat_b(
+pub unsafe fn lanes_rqhat_inner_product_nomodqhat_b(
     mut out: *mut LANES_Rqhat,
     mut bvec: *const LANES_Rqhat,
     mut x: *const LANES_Rqhat,
@@ -663,8 +662,7 @@ pub unsafe extern "C" fn lanes_rqhat_inner_product_nomodqhat_b(
         out,
     );
 }
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn lanes_rqhat_inner_product_b(
+pub unsafe fn lanes_rqhat_inner_product_b(
     mut out: *mut LANES_Rqhat,
     mut bvec: *const LANES_Rqhat,
     mut x: *const LANES_Rqhat,
@@ -673,8 +671,7 @@ pub unsafe extern "C" fn lanes_rqhat_inner_product_b(
     lanes_rqhat_inner_product_nomodqhat_b(out, bvec, x, index);
     lanes_rqhat_modqhat(out);
 }
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn lanes_r_pspm(
+pub unsafe fn lanes_r_pspm(
     mut u: *mut LANES_Rqhat_16,
     mut c: *const LANES_Rqhat_16,
     mut a: *const LANES_Rqhat_16,
@@ -969,8 +966,7 @@ pub unsafe extern "C" fn lanes_r_pspm(
         i = i.wrapping_add(1);
     }
 }
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn lanes_r_add(
+pub unsafe fn lanes_r_add(
     mut out: *mut LANES_Rqhat_16,
     mut a: *const LANES_Rqhat_16,
     mut b: *const LANES_Rqhat_16,
