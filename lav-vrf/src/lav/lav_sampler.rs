@@ -1,5 +1,6 @@
 use shake::{ExtendableOutput, Shake256};
 
+pub use crate::lanes_plus::lanes_plus_rq::{LANES_PLUS_Rq, LANES_PLUS_Rq_CRT};
 pub use crate::prg::aes256ctr::Aes256Ctr as aes256ctr_ctx;
 
 pub type size_t = usize;
@@ -9,17 +10,6 @@ pub type uint16_t = u16;
 pub type int32_t = i32;
 pub type int64_t = i64;
 pub type uint64_t = u64;
-#[derive(Copy, Clone)]
-#[repr(C)]
-pub struct LANES_PLUS_Rq {
-    pub poly: [int64_t; 32],
-}
-#[derive(Copy, Clone)]
-#[repr(C)]
-pub struct LANES_PLUS_Rq_CRT {
-    pub poly_q0: [int32_t; 32],
-    pub poly_p: [int64_t; 32],
-}
 #[inline]
 unsafe extern "C" fn ct_lt(x: uint64_t, y: uint64_t) -> uint64_t {
     return x.wrapping_sub(y);

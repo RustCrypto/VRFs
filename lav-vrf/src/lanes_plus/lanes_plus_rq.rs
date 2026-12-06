@@ -18,7 +18,7 @@ static lanes_plus_q0: uint64_t = 61 as uint64_t;
 static lanes_plus_p: uint64_t = 2281701377 as uint64_t;
 static lanes_plus_q: uint64_t = lanes_plus_q0 * lanes_plus_p;
 #[inline]
-unsafe extern "C" fn con_sub(x: uint64_t, q: uint64_t) -> uint64_t {
+unsafe fn con_sub(x: uint64_t, q: uint64_t) -> uint64_t {
     return x
         .wrapping_sub(
             (1 as uint64_t ^ x.wrapping_sub(q) >> 63 as ::core::ffi::c_int)
@@ -26,11 +26,11 @@ unsafe extern "C" fn con_sub(x: uint64_t, q: uint64_t) -> uint64_t {
         );
 }
 #[inline]
-unsafe extern "C" fn con_add(x: uint64_t, q: uint64_t) -> uint64_t {
+unsafe fn con_add(x: uint64_t, q: uint64_t) -> uint64_t {
     return x.wrapping_add((x >> 63 as ::core::ffi::c_int).wrapping_neg() & q);
 }
 #[inline]
-unsafe extern "C" fn lanes_plantard(
+unsafe fn lanes_plantard(
     a: uint64_t,
     b: uint64_t,
     r: uint64_t,
@@ -41,7 +41,7 @@ unsafe extern "C" fn lanes_plantard(
         >> 32 as ::core::ffi::c_int;
 }
 #[inline]
-unsafe extern "C" fn lanes_plantard_const(
+unsafe fn lanes_plantard_const(
     a: uint64_t,
     b: uint64_t,
     q: uint64_t,
@@ -49,30 +49,30 @@ unsafe extern "C" fn lanes_plantard_const(
     return lanes_plantard(a, b, 1 as uint64_t, q);
 }
 #[inline]
-unsafe extern "C" fn lanes_plus_modq0(a: uint64_t) -> uint64_t {
+unsafe fn lanes_plus_modq0(a: uint64_t) -> uint64_t {
     return lanes_plantard_const(a, 302405640552615601 as uint64_t, lanes_plus_q0);
 }
 #[inline]
-unsafe extern "C" fn lanes_plus_modp_plantard(a: uint64_t, b: uint64_t) -> uint64_t {
+unsafe fn lanes_plus_modp_plantard(a: uint64_t, b: uint64_t) -> uint64_t {
     return lanes_plantard(a, b, 5206161166958592001 as uint64_t, lanes_plus_p);
 }
 #[inline]
-unsafe extern "C" fn lanes_plus_modp_plantard_const(
+unsafe fn lanes_plus_modp_plantard_const(
     a: uint64_t,
     b: uint64_t,
 ) -> uint64_t {
     return lanes_plantard(a, b, 1 as uint64_t, lanes_plus_p);
 }
 #[inline]
-unsafe extern "C" fn lanes_plus_modp_plantard_convert(a: uint64_t) -> uint64_t {
+unsafe fn lanes_plus_modp_plantard_convert(a: uint64_t) -> uint64_t {
     return lanes_plantard_const(a, 12191446746712278813 as uint64_t, lanes_plus_p);
 }
 #[inline]
-unsafe extern "C" fn lanes_plus_modp(a: uint64_t) -> uint64_t {
+unsafe fn lanes_plus_modp(a: uint64_t) -> uint64_t {
     return lanes_plus_modp_plantard_convert(lanes_plus_modp_plantard(a, 1 as uint64_t));
 }
 #[inline]
-unsafe extern "C" fn lanes_plus_modp_then_convert(a: uint64_t) -> uint64_t {
+unsafe fn lanes_plus_modp_then_convert(a: uint64_t) -> uint64_t {
     return lanes_plantard_const(
         lanes_plus_modp_plantard(a, 1 as uint64_t),
         17887517681337949457 as uint64_t,
@@ -80,7 +80,7 @@ unsafe extern "C" fn lanes_plus_modp_then_convert(a: uint64_t) -> uint64_t {
     );
 }
 #[inline]
-unsafe extern "C" fn lanes_plus_modq_crt_to_zz(
+unsafe fn lanes_plus_modq_crt_to_zz(
     z_q0: uint64_t,
     z_p: uint64_t,
 ) -> uint64_t {
@@ -102,7 +102,7 @@ unsafe extern "C" fn lanes_plus_modq_crt_to_zz(
         );
 }
 #[inline]
-unsafe extern "C" fn lanes_plus_modq_crt_to_rounding(
+unsafe fn lanes_plus_modq_crt_to_rounding(
     z_q0: uint64_t,
     z_p: uint64_t,
 ) -> uint64_t {
@@ -117,7 +117,7 @@ unsafe extern "C" fn lanes_plus_modq_crt_to_rounding(
         ),
     );
 }
-unsafe extern "C" fn rq0_mul(
+unsafe fn rq0_mul(
     mut out: *mut int32_t,
     mut a: *const int32_t,
     mut b: *const int32_t,
@@ -209,7 +209,7 @@ unsafe extern "C" fn rq0_mul(
         i = i.wrapping_add(1);
     }
 }
-unsafe extern "C" fn rp_mul(
+unsafe fn rp_mul(
     mut out: *mut int64_t,
     mut a: *const int64_t,
     mut b: *const int64_t,
@@ -489,8 +489,7 @@ static mut root_inv: [uint64_t; 32] = [
     10245868449019198009 as ::core::ffi::c_ulonglong,
     16692878474735022066 as ::core::ffi::c_ulonglong,
 ];
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rp_ntt(mut a: *mut int64_t) {
+pub unsafe fn rp_ntt(mut a: *mut int64_t) {
     let mut t: uint64_t = (32 as ::core::ffi::c_int >> 1 as ::core::ffi::c_int)
         as uint64_t;
     let mut m: uint64_t = 0;
@@ -554,8 +553,7 @@ pub unsafe extern "C" fn rp_ntt(mut a: *mut int64_t) {
         i = i.wrapping_add(1);
     }
 }
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rp_intt(mut a: *mut int64_t) {
+pub unsafe fn rp_intt(mut a: *mut int64_t) {
     let mut t: uint64_t = 2 as uint64_t;
     let mut m: uint64_t = 0;
     let mut i: uint64_t = 0;
@@ -636,7 +634,7 @@ pub unsafe extern "C" fn rp_intt(mut a: *mut int64_t) {
         j = j.wrapping_add(1);
     }
 }
-unsafe extern "C" fn rp_pointwise_mul(
+unsafe fn rp_pointwise_mul(
     mut out: *mut int64_t,
     mut a: *const int64_t,
     mut b: *const int64_t,
@@ -651,8 +649,7 @@ unsafe extern "C" fn rp_pointwise_mul(
         i = i.wrapping_add(1);
     }
 }
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn lanes_plus_rq_crt_mul(
+pub unsafe fn lanes_plus_rq_crt_mul(
     mut out: *mut LANES_PLUS_Rq_CRT,
     mut a: *const LANES_PLUS_Rq_CRT,
     mut b: *const LANES_PLUS_Rq_CRT,
@@ -668,8 +665,7 @@ pub unsafe extern "C" fn lanes_plus_rq_crt_mul(
         &raw const (*b).poly_p as *const int64_t,
     );
 }
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn lanes_plus_rq_crt_mul_ntt(
+pub unsafe fn lanes_plus_rq_crt_mul_ntt(
     mut out: *mut LANES_PLUS_Rq_CRT,
     mut a: *const LANES_PLUS_Rq_CRT,
     mut b: *const LANES_PLUS_Rq_CRT,
@@ -685,8 +681,7 @@ pub unsafe extern "C" fn lanes_plus_rq_crt_mul_ntt(
         &raw const (*b).poly_p as *const int64_t,
     );
 }
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn lanes_plus_rq_crt_modq(mut a: *mut LANES_PLUS_Rq_CRT) {
+pub unsafe fn lanes_plus_rq_crt_modq(mut a: *mut LANES_PLUS_Rq_CRT) {
     let mut i: size_t = 0;
     i = 0 as size_t;
     while i < 32 as size_t {
@@ -697,8 +692,7 @@ pub unsafe extern "C" fn lanes_plus_rq_crt_modq(mut a: *mut LANES_PLUS_Rq_CRT) {
         i = i.wrapping_add(1);
     }
 }
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn lanes_plus_rq_crt_add_nomodq(
+pub unsafe fn lanes_plus_rq_crt_add_nomodq(
     mut out: *mut LANES_PLUS_Rq_CRT,
     mut a: *const LANES_PLUS_Rq_CRT,
     mut b: *const LANES_PLUS_Rq_CRT,
@@ -711,8 +705,7 @@ pub unsafe extern "C" fn lanes_plus_rq_crt_add_nomodq(
         i = i.wrapping_add(1);
     }
 }
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn lanes_plus_rq_crt_add(
+pub unsafe fn lanes_plus_rq_crt_add(
     mut out: *mut LANES_PLUS_Rq_CRT,
     mut a: *const LANES_PLUS_Rq_CRT,
     mut b: *const LANES_PLUS_Rq_CRT,
@@ -720,8 +713,7 @@ pub unsafe extern "C" fn lanes_plus_rq_crt_add(
     lanes_plus_rq_crt_add_nomodq(out, a, b);
     lanes_plus_rq_crt_modq(out);
 }
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn lanes_plus_rq_crt_sub_nomodq(
+pub unsafe fn lanes_plus_rq_crt_sub_nomodq(
     mut out: *mut LANES_PLUS_Rq_CRT,
     mut a: *const LANES_PLUS_Rq_CRT,
     mut b: *const LANES_PLUS_Rq_CRT,
@@ -738,8 +730,7 @@ pub unsafe extern "C" fn lanes_plus_rq_crt_sub_nomodq(
         i = i.wrapping_add(1);
     }
 }
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn lanes_plus_rq_crt_sub(
+pub unsafe fn lanes_plus_rq_crt_sub(
     mut out: *mut LANES_PLUS_Rq_CRT,
     mut a: *const LANES_PLUS_Rq_CRT,
     mut b: *const LANES_PLUS_Rq_CRT,
@@ -747,8 +738,7 @@ pub unsafe extern "C" fn lanes_plus_rq_crt_sub(
     lanes_plus_rq_crt_sub_nomodq(out, a, b);
     lanes_plus_rq_crt_modq(out);
 }
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn lanes_plus_rq_crt_inner_product_nomodq(
+pub unsafe fn lanes_plus_rq_crt_inner_product_nomodq(
     mut out: *mut LANES_PLUS_Rq_CRT,
     mut a: *const LANES_PLUS_Rq_CRT,
     mut b: *const LANES_PLUS_Rq_CRT,
@@ -767,8 +757,7 @@ pub unsafe extern "C" fn lanes_plus_rq_crt_inner_product_nomodq(
         i = i.wrapping_add(1);
     }
 }
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn lanes_plus_rq_crt_inner_product(
+pub unsafe fn lanes_plus_rq_crt_inner_product(
     mut out: *mut LANES_PLUS_Rq_CRT,
     mut a: *const LANES_PLUS_Rq_CRT,
     mut b: *const LANES_PLUS_Rq_CRT,
@@ -777,8 +766,7 @@ pub unsafe extern "C" fn lanes_plus_rq_crt_inner_product(
     lanes_plus_rq_crt_inner_product_nomodq(out, a, b, len);
     lanes_plus_rq_crt_modq(out);
 }
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn lanes_plus_rq_crt_inner_product_nomodq_ntt(
+pub unsafe fn lanes_plus_rq_crt_inner_product_nomodq_ntt(
     mut out: *mut LANES_PLUS_Rq_CRT,
     mut a: *const LANES_PLUS_Rq_CRT,
     mut b: *const LANES_PLUS_Rq_CRT,
@@ -801,8 +789,7 @@ pub unsafe extern "C" fn lanes_plus_rq_crt_inner_product_nomodq_ntt(
         i = i.wrapping_add(1);
     }
 }
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn lanes_plus_rq_crt_inner_product_ntt(
+pub unsafe fn lanes_plus_rq_crt_inner_product_ntt(
     mut out: *mut LANES_PLUS_Rq_CRT,
     mut a: *const LANES_PLUS_Rq_CRT,
     mut b: *const LANES_PLUS_Rq_CRT,
@@ -811,8 +798,7 @@ pub unsafe extern "C" fn lanes_plus_rq_crt_inner_product_ntt(
     lanes_plus_rq_crt_inner_product_nomodq_ntt(out, a, b, len);
     lanes_plus_rq_crt_modq(out);
 }
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn lanes_plus_rq_to_crt(
+pub unsafe fn lanes_plus_rq_to_crt(
     mut out: *mut LANES_PLUS_Rq_CRT,
     mut in_0: *const LANES_PLUS_Rq,
 ) {
@@ -828,8 +814,7 @@ pub unsafe extern "C" fn lanes_plus_rq_to_crt(
         i = i.wrapping_add(1);
     }
 }
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn lanes_plus_crt_to_rq(
+pub unsafe fn lanes_plus_crt_to_rq(
     mut out: *mut LANES_PLUS_Rq,
     mut in_0: *const LANES_PLUS_Rq_CRT,
 ) {
@@ -843,8 +828,7 @@ pub unsafe extern "C" fn lanes_plus_crt_to_rq(
         i = i.wrapping_add(1);
     }
 }
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn lanes_plus_crt_to_rounding(
+pub unsafe fn lanes_plus_crt_to_rounding(
     mut out: *mut LANES_PLUS_Rq,
     mut in_0: *const LANES_PLUS_Rq_CRT,
 ) {
@@ -858,8 +842,7 @@ pub unsafe extern "C" fn lanes_plus_crt_to_rounding(
         i = i.wrapping_add(1);
     }
 }
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn lanes_plus_rounding_mulq0_to_crt(
+pub unsafe fn lanes_plus_rounding_mulq0_to_crt(
     mut out: *mut LANES_PLUS_Rq_CRT,
     mut in_0: *const LANES_PLUS_Rq,
 ) {
@@ -873,8 +856,7 @@ pub unsafe extern "C" fn lanes_plus_rounding_mulq0_to_crt(
         i = i.wrapping_add(1);
     }
 }
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn lanes_plus_r_mul(
+pub unsafe fn lanes_plus_r_mul(
     mut out: *mut LANES_PLUS_Rq,
     mut a: *const LANES_PLUS_Rq,
     mut b: *const LANES_PLUS_Rq,
@@ -1050,8 +1032,7 @@ pub unsafe extern "C" fn lanes_plus_r_mul(
         i = i.wrapping_add(1);
     }
 }
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn lanes_plus_r_add(
+pub unsafe fn lanes_plus_r_add(
     mut out: *mut LANES_PLUS_Rq,
     mut a: *const LANES_PLUS_Rq,
     mut b: *const LANES_PLUS_Rq,
