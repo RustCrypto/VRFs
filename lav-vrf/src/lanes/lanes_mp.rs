@@ -1,44 +1,12 @@
+pub use super::lanes_rqhat::LANES_Rqhat;
+use super::lanes_rqhat::{
+    lanes_rqhat_add, lanes_rqhat_add_nomodqhat, lanes_rqhat_inner_product_nomodqhat_b,
+    lanes_rqhat_modqhat, lanes_rqhat_mul, lanes_rqhat_sub,
+};
+use super::lanes_sampler::lanes_sampler_rqhat_1d;
+
 pub use crate::prg::aes256ctr::Aes256Ctr as aes256ctr_ctx;
 
-unsafe extern "C" {
-    fn lanes_rqhat_mul(
-        out: *mut LANES_Rqhat,
-        a: *const LANES_Rqhat,
-        b: *const LANES_Rqhat,
-    );
-    fn lanes_rqhat_add_nomodqhat(
-        out: *mut LANES_Rqhat,
-        a: *const LANES_Rqhat,
-        b: *const LANES_Rqhat,
-    );
-    fn lanes_rqhat_modqhat(a: *mut LANES_Rqhat);
-    fn lanes_rqhat_add(
-        out: *mut LANES_Rqhat,
-        a: *const LANES_Rqhat,
-        b: *const LANES_Rqhat,
-    );
-    fn lanes_rqhat_sub(
-        out: *mut LANES_Rqhat,
-        a: *const LANES_Rqhat,
-        b: *const LANES_Rqhat,
-    );
-    fn lanes_rqhat_inner_product_nomodqhat_b(
-        out: *mut LANES_Rqhat,
-        bvec: *const LANES_Rqhat,
-        x: *const LANES_Rqhat,
-        index: size_t,
-    );
-    fn lanes_sampler_rqhat_1d(
-        out: *mut LANES_Rqhat,
-        len: size_t,
-        ctx: *mut aes256ctr_ctx,
-    );
-}
-#[derive(Copy, Clone)]
-#[repr(C)]
-pub struct LANES_Rqhat {
-    pub poly: [int64_t; 128],
-}
 pub type int64_t = i64;
 #[derive(Copy, Clone)]
 #[repr(C)]
@@ -77,7 +45,7 @@ pub struct LANES_MP_VER {
 }
 static mut lanes_qhat: uint64_t = 67112897 as uint64_t;
 #[inline]
-unsafe extern "C" fn check_rqhat_equal(
+unsafe fn check_rqhat_equal(
     mut a: *const LANES_Rqhat,
     mut b: *const LANES_Rqhat,
 ) -> ::core::ffi::c_int {
@@ -92,7 +60,7 @@ unsafe extern "C" fn check_rqhat_equal(
     return 1 as ::core::ffi::c_int;
 }
 #[inline]
-unsafe extern "C" fn lanes_plantard(
+unsafe fn lanes_plantard(
     a: uint64_t,
     b: uint64_t,
     r: uint64_t,
@@ -103,7 +71,7 @@ unsafe extern "C" fn lanes_plantard(
         >> 32 as ::core::ffi::c_int;
 }
 #[inline]
-unsafe extern "C" fn lanes_plantard_const(
+unsafe fn lanes_plantard_const(
     a: uint64_t,
     b: uint64_t,
     q: uint64_t,
@@ -111,20 +79,17 @@ unsafe extern "C" fn lanes_plantard_const(
     return lanes_plantard(a, b, 1 as uint64_t, q);
 }
 #[inline]
-unsafe extern "C" fn lanes_modqhat_plantard_const(a: uint64_t, b: uint64_t) -> uint64_t {
+unsafe fn lanes_modqhat_plantard_const(a: uint64_t, b: uint64_t) -> uint64_t {
     return lanes_plantard_const(a, b, lanes_qhat);
 }
 #[inline]
-unsafe extern "C" fn lanes_modqhat(a: uint64_t) -> uint64_t {
+unsafe fn lanes_modqhat(a: uint64_t) -> uint64_t {
     return lanes_modqhat_plantard_const(a, 274861388769 as uint64_t);
 }
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn lanes_mp_prove(
-    mut mp_out: *mut ::core::ffi::c_void,
-    mut mp_in: *const ::core::ffi::c_void,
+pub unsafe fn lanes_mp_prove(
+    out: *mut LANES_MP_PROOF,
+    in_0: *const LANES_MP_PROVE_IN,
 ) {
-    let mut in_0: *mut LANES_MP_PROVE_IN = mp_in as *mut LANES_MP_PROVE_IN;
-    let mut out: *mut LANES_MP_PROOF = mp_out as *mut LANES_MP_PROOF;
     let mut alpha_b_y: [LANES_Rqhat; 6] = [LANES_Rqhat { poly: [0; 128] }; 6];
     let mut alpha_b_y_2: [LANES_Rqhat; 6] = [LANES_Rqhat { poly: [0; 128] }; 6];
     let mut buf: LANES_Rqhat = LANES_Rqhat { poly: [0; 128] };
@@ -277,11 +242,7 @@ pub unsafe extern "C" fn lanes_mp_prove(
     }
     lanes_rqhat_modqhat((*out).v);
 }
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn lanes_mp_ver(
-    mut mp: *const ::core::ffi::c_void,
-) -> ::core::ffi::c_int {
-    let mut in_0: *mut LANES_MP_VER = mp as *mut LANES_MP_VER;
+pub unsafe fn lanes_mp_ver(in_0: *const LANES_MP_VER) -> ::core::ffi::c_int {
     let mut f: LANES_Rqhat = LANES_Rqhat { poly: [0; 128] };
     let mut fc: LANES_Rqhat = LANES_Rqhat { poly: [0; 128] };
     let mut f_sum: LANES_Rqhat = LANES_Rqhat { poly: [0; 128] };

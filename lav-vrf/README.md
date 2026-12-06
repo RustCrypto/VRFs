@@ -29,9 +29,11 @@ VRFs*][paper] by Muhammed F. Esgin, Ron Steinfeld, Dongxi Liu, and Sushmita Ruj
 
 ## Status
 
-This initial release is an experimental [C2Rust] translation of
-[Raymond K. Zhao's C implementation][reference]. It exposes the original
-pointer-based API through `unsafe` Rust functions.
+This crate is an experimental [C2Rust] translation of
+[Raymond K. Zhao's C implementation][reference]. Its low-level functions use
+the Rust ABI and still take raw pointers. Initialize an output with
+`LAV_VRF::default()` and pass it to `lav_eval` by mutable reference. The proof
+owns its buffers and can be reused across evaluations or dropped normally.
 
 The [known-answer tests][kats] check key generation and proof verification
 against the C implementation on 32-bit x86, x86-64, and AArch64. Evaluation
