@@ -30,14 +30,15 @@ VRFs*][paper] by Muhammed F. Esgin, Ron Steinfeld, Dongxi Liu, and Sushmita Ruj
 ## Status
 
 This crate is an experimental [C2Rust] translation of
-[Raymond K. Zhao's C implementation][reference]. Its low-level functions use
-the Rust ABI and still take raw pointers. Initialize an output with
-`LAV_VRF::default()` and pass it to `lav_eval` by mutable reference. The proof
-owns its buffers and can be reused across evaluations or dropped normally.
+[Raymond K. Zhao's C implementation][reference]. The four LaV functions take
+references to parameters, keys, and outputs. Pass the message to `lav_eval` or
+`lav_verify` as a byte slice. Initialize an output with `LAV_VRF::default()`.
+The proof owns its buffers and can be reused across evaluations.
 
 The [known-answer tests][kats] check key generation and proof verification
 against the C implementation on 32-bit x86, x86-64, and AArch64. Evaluation
-uses an x86 Gaussian sampler and requires AVX2 and FMA.
+uses an x86 Gaussian sampler. Calling `lav_eval` is unsafe and requires a CPU
+with AVX2 and FMA.
 
 ## Minimum Supported Rust Version
 

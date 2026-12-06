@@ -1,14 +1,16 @@
+use super::LAV_L;
 use super::lav_sampler::{lav_sampler_g_crt, lav_sampler_rq_crt_1d, lav_sampler_ternary_1d};
+#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+use crate::{lanes_plus::lanes_plus_rq::lanes_plus_rq_crt_inner_product_nomodq, rounding::r_prove};
 use crate::{
     lanes_plus::lanes_plus_rq::{
         lanes_plus_crt_to_rounding, lanes_plus_crt_to_rq, lanes_plus_rounding_mulq0_to_crt,
         lanes_plus_rq_crt_inner_product_nomodq_ntt, lanes_plus_rq_crt_inner_product_ntt,
-        lanes_plus_rq_crt_mul_ntt, lanes_plus_rq_crt_sub, lanes_plus_rq_to_crt, rp_intt, rp_ntt,
+        lanes_plus_rq_crt_mul_ntt, lanes_plus_rq_crt_sub_assign, lanes_plus_rq_to_crt, rp_intt,
+        rp_ntt,
     },
     rounding::{r_gen, r_ver},
 };
-#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
-use crate::{lanes_plus::lanes_plus_rq::lanes_plus_rq_crt_inner_product_nomodq, rounding::r_prove};
 
 pub use crate::{
     lanes::lanes::{LANES_COM_PUB, LANES_PP, LANES_PROOF, LANES_Rqhat, LANES_Rqhat_16},
@@ -26,21 +28,25 @@ pub type uint16_t = u16;
 pub type int32_t = i32;
 pub type int64_t = i64;
 pub type uint64_t = u64;
+const LAV_N: usize = 48;
+const LAV_K: u32 = 26;
+const RHO_LEN: usize = 2 * LAV_N * 32;
+
 #[derive(Copy, Clone)]
 #[repr(C)]
 pub struct LAV_PP {
     pub pp_prime: R_PP,
-    pub A_crt: [[LANES_PLUS_Rq_CRT; 40]; 48],
+    pub A_crt: [[LANES_PLUS_Rq_CRT; LAV_L]; LAV_N],
 }
 #[derive(Copy, Clone)]
 #[repr(C)]
 pub struct LAV_SK {
-    pub s: [LANES_PLUS_Rq; 40],
+    pub s: [LANES_PLUS_Rq; LAV_L],
 }
 #[derive(Copy, Clone)]
 #[repr(C)]
 pub struct LAV_PK {
-    pub t: [LANES_PLUS_Rq; 48],
+    pub t: [LANES_PLUS_Rq; LAV_N],
 }
 /// A LaV output and its proof. The proof owns its coefficient buffers.
 #[derive(Clone, Default)]
@@ -48,420 +54,214 @@ pub struct LAV_VRF {
     pub v: LANES_PLUS_Rq,
     pub sigma: R_PROOF,
 }
-#[inline]
-#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
-unsafe fn ct_lt(x: uint64_t, y: uint64_t) -> uint64_t {
-    return x.wrapping_sub(y);
+
+/// Generates the LaV public parameters.
+pub fn lav_paramgen(pp: &mut LAV_PP, ctx: &mut aes256ctr_ctx) {
+    r_gen(&mut pp.pp_prime, ctx);
+    for row in &mut pp.A_crt {
+        lav_sampler_rq_crt_1d(row, ctx);
+    }
 }
-#[inline]
-#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
-unsafe fn norm_check(
-    mut z: *const LANES_PLUS_Rq,
-    len: size_t,
-    bound: uint64_t,
-) -> uint64_t {
-    let mut i: size_t = 0;
-    let mut j: size_t = 0;
-    let mut ret: uint64_t = 0 as uint64_t;
-    i = 0 as size_t;
-    while i < len {
-        j = 0 as size_t;
-        while j < 32 as size_t {
-            ret
-                |= ct_lt(bound, (*z.offset(i as isize)).poly[j as usize] as uint64_t)
-                    | ct_lt(
-                        (*z.offset(i as isize)).poly[j as usize] as uint64_t,
-                        bound.wrapping_neg(),
-                    );
-            j = j.wrapping_add(1);
+
+/// Generates a LaV key pair using the supplied public parameters.
+pub fn lav_keygen(pk: &mut LAV_PK, sk: &mut LAV_SK, pp: &LAV_PP, ctx: &mut aes256ctr_ctx) {
+    lav_sampler_ternary_1d(&mut sk.s, ctx);
+    let mut s_ntt = [LANES_PLUS_Rq_CRT::default(); LAV_L];
+    to_crt_ntt(&mut s_ntt, &sk.s);
+    for (dst, row) in pk.t.iter_mut().zip(&pp.A_crt) {
+        let mut product = LANES_PLUS_Rq_CRT::default();
+        // SAFETY: both inputs contain LAV_L polynomials and the output is disjoint.
+        unsafe {
+            lanes_plus_rq_crt_inner_product_ntt(&mut product, row.as_ptr(), s_ntt.as_ptr(), LAV_L);
+            rp_intt(product.poly_p.as_mut_ptr());
+            lanes_plus_crt_to_rounding(dst, &product);
         }
-        i = i.wrapping_add(1);
-    }
-    return ret;
-}
-static mut lav_k: size_t = 26 as size_t;
-pub unsafe fn lav_paramgen(mut pp: *mut LAV_PP, mut ctx: *mut aes256ctr_ctx) {
-    let mut i: size_t = 0;
-    r_gen(&raw mut (*pp).pp_prime, ctx);
-    i = 0 as size_t;
-    while i < 48 as size_t {
-        lav_sampler_rq_crt_1d(
-            &raw mut *(&raw mut (*pp).A_crt as *mut [LANES_PLUS_Rq_CRT; 40])
-                .offset(i as isize) as *mut LANES_PLUS_Rq_CRT,
-            40 as size_t,
-            ctx,
-        );
-        i = i.wrapping_add(1);
     }
 }
-pub unsafe fn lav_keygen(
-    mut pk: *mut LAV_PK,
-    mut sk: *mut LAV_SK,
-    mut pp: *const LAV_PP,
-    mut ctx: *mut aes256ctr_ctx,
-) {
-    let mut s_crt_ntt: [LANES_PLUS_Rq_CRT; 40] = [LANES_PLUS_Rq_CRT {
-        poly_q0: [0; 32],
-        poly_p: [0; 32],
-    }; 40];
-    let mut As_crt_ntt: LANES_PLUS_Rq_CRT = LANES_PLUS_Rq_CRT {
-        poly_q0: [0; 32],
-        poly_p: [0; 32],
-    };
-    let mut i: size_t = 0;
-    let mut j: size_t = 0;
-    lav_sampler_ternary_1d(&raw mut (*sk).s as *mut LANES_PLUS_Rq, 40 as size_t, ctx);
-    i = 0 as size_t;
-    while i < 40 as size_t {
-        lanes_plus_rq_to_crt(
-            (&raw mut s_crt_ntt as *mut LANES_PLUS_Rq_CRT).offset(i as isize),
-            (&raw mut (*sk).s as *mut LANES_PLUS_Rq).offset(i as isize),
-        );
-        rp_ntt(
-            &raw mut (*(&raw mut s_crt_ntt as *mut LANES_PLUS_Rq_CRT).offset(i as isize))
-                .poly_p as *mut int64_t,
-        );
-        i = i.wrapping_add(1);
-    }
-    i = 0 as size_t;
-    while i < 48 as size_t {
-        lanes_plus_rq_crt_inner_product_ntt(
-            &raw mut As_crt_ntt,
-            &raw const *(&raw const (*pp).A_crt as *const [LANES_PLUS_Rq_CRT; 40])
-                .offset(i as isize) as *const LANES_PLUS_Rq_CRT,
-            &raw mut s_crt_ntt as *mut LANES_PLUS_Rq_CRT,
-            40 as size_t,
-        );
-        rp_intt(&raw mut As_crt_ntt.poly_p as *mut int64_t);
-        lanes_plus_crt_to_rounding(
-            (&raw mut (*pk).t as *mut LANES_PLUS_Rq).offset(i as isize),
-            &raw mut As_crt_ntt,
-        );
-        i = i.wrapping_add(1);
-    }
-}
-#[inline]
-unsafe fn power2round(
-    mut a0: *mut int64_t,
-    a: int64_t,
-    D: size_t,
-) -> int64_t {
-    let mut a1: int64_t = 0;
-    a1 = a + ((1 as ::core::ffi::c_int) << D.wrapping_sub(1 as size_t)) as int64_t
-        - 1 as int64_t >> D;
-    *a0 = a - (a1 << D);
-    return a1;
-}
-#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
-unsafe fn eval_callback(
-    out: &mut [u8],
-    extra: *const ::core::ffi::c_void,
-    y_crt: &[LANES_PLUS_Rq_CRT],
-) {
-    let A_crt = extra.cast::<[LANES_PLUS_Rq_CRT; 40]>();
-    let mut Ay_crt_ntt: LANES_PLUS_Rq_CRT = LANES_PLUS_Rq_CRT {
-        poly_q0: [0; 32],
-        poly_p: [0; 32],
-    };
-    let mut w: LANES_PLUS_Rq = LANES_PLUS_Rq { poly: [0; 32] };
-    let mut i: size_t = 0;
-    let mut j: size_t = 0;
-    let mut tmp: int64_t = 0;
-    let mut y_crt_ntt: [LANES_PLUS_Rq_CRT; 40] = [LANES_PLUS_Rq_CRT {
-        poly_q0: [0; 32],
-        poly_p: [0; 32],
-    }; 40];
-    i = 0 as size_t;
-    while i < 40 as size_t {
-        y_crt_ntt[i] = y_crt[i];
-        rp_ntt(
-            &raw mut (*(&raw mut y_crt_ntt as *mut LANES_PLUS_Rq_CRT).offset(i as isize))
-                .poly_p as *mut int64_t,
-        );
-        i = i.wrapping_add(1);
-    }
-    i = 0 as size_t;
-    while i < 48 as size_t {
-        lanes_plus_rq_crt_inner_product_ntt(
-            &raw mut Ay_crt_ntt,
-            A_crt.add(i).cast::<LANES_PLUS_Rq_CRT>(),
-            &raw mut y_crt_ntt as *mut LANES_PLUS_Rq_CRT,
-            40 as size_t,
-        );
-        rp_intt(&raw mut Ay_crt_ntt.poly_p as *mut int64_t);
-        lanes_plus_crt_to_rq(&raw mut w, &raw mut Ay_crt_ntt);
-        j = 0 as size_t;
-        while j < 32 as size_t {
-            let high = power2round(&raw mut tmp, w.poly[j], lav_k) as u16;
-            let offset = 2 * (32 * i + j);
-            out[offset..offset + 2].copy_from_slice(&high.to_le_bytes());
-            j = j.wrapping_add(1);
+
+fn to_crt_ntt(out: &mut [LANES_PLUS_Rq_CRT; LAV_L], input: &[LANES_PLUS_Rq; LAV_L]) {
+    for (dst, src) in out.iter_mut().zip(input) {
+        // SAFETY: each input and output is a complete polynomial.
+        unsafe {
+            lanes_plus_rq_to_crt(dst, src);
+            rp_ntt(dst.poly_p.as_mut_ptr());
         }
-        i = i.wrapping_add(1);
     }
 }
-#[inline]
-unsafe fn compute_w2(
-    mut w2: *mut LANES_PLUS_Rq,
-    mut A_crt: *const [LANES_PLUS_Rq_CRT; 40],
-    mut z: *const LANES_PLUS_Rq,
-    mut c: *const LANES_PLUS_Rq,
-    mut q0t_crt_ntt: *const LANES_PLUS_Rq_CRT,
-) {
-    let mut z_crt_ntt: [LANES_PLUS_Rq_CRT; 40] = [LANES_PLUS_Rq_CRT {
-        poly_q0: [0; 32],
-        poly_p: [0; 32],
-    }; 40];
-    let mut c_crt_ntt: LANES_PLUS_Rq_CRT = LANES_PLUS_Rq_CRT {
-        poly_q0: [0; 32],
-        poly_p: [0; 32],
-    };
-    let mut c_q0t_crt_ntt: LANES_PLUS_Rq_CRT = LANES_PLUS_Rq_CRT {
-        poly_q0: [0; 32],
-        poly_p: [0; 32],
-    };
-    let mut w2_crt_ntt: LANES_PLUS_Rq_CRT = LANES_PLUS_Rq_CRT {
-        poly_q0: [0; 32],
-        poly_p: [0; 32],
-    };
-    let mut i: size_t = 0;
-    let mut j: size_t = 0;
-    i = 0 as size_t;
-    while i < 40 as size_t {
-        lanes_plus_rq_to_crt(
-            (&raw mut z_crt_ntt as *mut LANES_PLUS_Rq_CRT).offset(i as isize),
-            z.offset(i as isize),
-        );
-        rp_ntt(
-            &raw mut (*(&raw mut z_crt_ntt as *mut LANES_PLUS_Rq_CRT).offset(i as isize))
-                .poly_p as *mut int64_t,
-        );
-        i = i.wrapping_add(1);
-    }
-    lanes_plus_rq_to_crt(&raw mut c_crt_ntt, c);
-    rp_ntt(&raw mut c_crt_ntt.poly_p as *mut int64_t);
-    i = 0 as size_t;
-    while i < 48 as size_t {
-        lanes_plus_rq_crt_inner_product_nomodq_ntt(
-            &raw mut w2_crt_ntt,
-            &raw const *A_crt.offset(i as isize) as *const LANES_PLUS_Rq_CRT,
-            &raw mut z_crt_ntt as *mut LANES_PLUS_Rq_CRT,
-            40 as size_t,
-        );
-        lanes_plus_rq_crt_mul_ntt(
-            &raw mut c_q0t_crt_ntt,
-            &raw mut c_crt_ntt,
-            q0t_crt_ntt.offset(i as isize),
-        );
-        lanes_plus_rq_crt_sub(
-            &raw mut w2_crt_ntt,
-            &raw mut w2_crt_ntt,
-            &raw mut c_q0t_crt_ntt,
-        );
-        rp_intt(&raw mut w2_crt_ntt.poly_p as *mut int64_t);
-        lanes_plus_crt_to_rq(w2.offset(i as isize), &raw mut w2_crt_ntt);
-        i = i.wrapping_add(1);
+
+fn public_key_ntt(out: &mut [LANES_PLUS_Rq_CRT; LAV_N], pk: &LAV_PK) {
+    for (dst, src) in out.iter_mut().zip(&pk.t) {
+        // SAFETY: each input and output is a complete polynomial.
+        unsafe {
+            lanes_plus_rounding_mulq0_to_crt(dst, src);
+            rp_ntt(dst.poly_p.as_mut_ptr());
+        }
     }
 }
+
+// Return (high, low) as in the reference power2round.
+fn power2round(a: i64) -> (i64, i64) {
+    let high = (a + (1 << (LAV_K - 1)) - 1) >> LAV_K;
+    (high, a - (high << LAV_K))
+}
+
+fn write_high_bits(out: &mut [u8], w: &LANES_PLUS_Rq) {
+    for (bytes, &coeff) in out.chunks_exact_mut(2).zip(&w.poly) {
+        let (high, _) = power2round(coeff);
+        bytes.copy_from_slice(&(high as u16).to_le_bytes());
+    }
+}
+
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
-static mut w2_hat_bound: uint64_t = 33523200 as uint64_t;
+fn eval_callback(out: &mut [u8], a: &[[LANES_PLUS_Rq_CRT; LAV_L]; LAV_N], y: &[LANES_PLUS_Rq_CRT]) {
+    let mut y_ntt = [LANES_PLUS_Rq_CRT::default(); LAV_L];
+    y_ntt.copy_from_slice(y);
+    for poly in &mut y_ntt {
+        // SAFETY: poly_p contains exactly 32 coefficients.
+        unsafe { rp_ntt(poly.poly_p.as_mut_ptr()) };
+    }
+
+    for (bytes, row) in out.chunks_exact_mut(2 * 32).zip(a) {
+        let mut product = LANES_PLUS_Rq_CRT::default();
+        let mut w = LANES_PLUS_Rq::default();
+        // SAFETY: both inputs contain LAV_L polynomials and the outputs are disjoint.
+        unsafe {
+            lanes_plus_rq_crt_inner_product_ntt(&mut product, row.as_ptr(), y_ntt.as_ptr(), LAV_L);
+            rp_intt(product.poly_p.as_mut_ptr());
+            lanes_plus_crt_to_rq(&mut w, &product);
+        }
+        write_high_bits(bytes, &w);
+    }
+}
+
+fn compute_w2(
+    w2: &mut [LANES_PLUS_Rq; LAV_N],
+    a: &[[LANES_PLUS_Rq_CRT; LAV_L]; LAV_N],
+    z: &[LANES_PLUS_Rq; LAV_L],
+    c: &LANES_PLUS_Rq,
+    q0t_ntt: &[LANES_PLUS_Rq_CRT; LAV_N],
+) {
+    let mut z_ntt = [LANES_PLUS_Rq_CRT::default(); LAV_L];
+    to_crt_ntt(&mut z_ntt, z);
+    let mut c_ntt = LANES_PLUS_Rq_CRT::default();
+    // SAFETY: the CRT conversion and transform use the full fixed-size polynomials.
+    unsafe {
+        lanes_plus_rq_to_crt(&mut c_ntt, c);
+        rp_ntt(c_ntt.poly_p.as_mut_ptr());
+    }
+
+    for i in 0..LAV_N {
+        let mut az = LANES_PLUS_Rq_CRT::default();
+        let mut ct = LANES_PLUS_Rq_CRT::default();
+        // SAFETY: a[i] and z_ntt both have LAV_L elements. Both products
+        // write to their own local polynomial.
+        unsafe {
+            lanes_plus_rq_crt_inner_product_nomodq_ntt(
+                &mut az,
+                a[i].as_ptr(),
+                z_ntt.as_ptr(),
+                LAV_L,
+            );
+            lanes_plus_rq_crt_mul_ntt(&mut ct, &c_ntt, &q0t_ntt[i]);
+            lanes_plus_rq_crt_sub_assign(&mut az, &ct);
+            rp_intt(az.poly_p.as_mut_ptr());
+            lanes_plus_crt_to_rq(&mut w2[i], &az);
+        }
+    }
+}
 
 /// Evaluates the VRF, replacing the value and proof in `out`.
 ///
 /// # Safety
 ///
-/// The CPU must support AVX2 and FMA. The parameter and key pointers must be
-/// valid for reads and `ctx` must be valid for exclusive access. When `mlen`
-/// is nonzero, `m` must be readable for `mlen` bytes.
+/// The CPU must support AVX2 and FMA.
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 pub unsafe fn lav_eval(
     out: &mut LAV_VRF,
-    mut pp: *const LAV_PP,
-    mut pk: *const LAV_PK,
-    mut sk: *const LAV_SK,
-    mut m: *const ::core::ffi::c_uchar,
-    mlen: size_t,
-    mut ctx: *mut aes256ctr_ctx,
+    pp: &LAV_PP,
+    pk: &LAV_PK,
+    sk: &LAV_SK,
+    msg: &[u8],
+    ctx: &mut aes256ctr_ctx,
 ) {
-    let mut b_crt: [LANES_PLUS_Rq_CRT; 40] = [LANES_PLUS_Rq_CRT {
-        poly_q0: [0; 32],
-        poly_p: [0; 32],
-    }; 40];
-    let mut s_crt: [LANES_PLUS_Rq_CRT; 40] = [LANES_PLUS_Rq_CRT {
-        poly_q0: [0; 32],
-        poly_p: [0; 32],
-    }; 40];
-    let mut bs_crt: LANES_PLUS_Rq_CRT = LANES_PLUS_Rq_CRT {
-        poly_q0: [0; 32],
-        poly_p: [0; 32],
-    };
-    let mut q0t_crt_ntt: [LANES_PLUS_Rq_CRT; 48] = [LANES_PLUS_Rq_CRT {
-        poly_q0: [0; 32],
-        poly_p: [0; 32],
-    }; 48];
-    let mut w2_hat_2k: [LANES_PLUS_Rq; 48] = [LANES_PLUS_Rq { poly: [0; 32] }; 48];
-    let mut i: size_t = 0;
-    let mut j: size_t = 0;
-    lav_sampler_g_crt(&raw mut b_crt as *mut LANES_PLUS_Rq_CRT, m, mlen);
-    i = 0 as size_t;
-    while i < 40 as size_t {
-        lanes_plus_rq_to_crt(
-            (&raw mut s_crt as *mut LANES_PLUS_Rq_CRT).offset(i as isize),
-            (&raw const (*sk).s as *const LANES_PLUS_Rq).offset(i as isize),
-        );
-        i = i.wrapping_add(1);
+    let mut b = [LANES_PLUS_Rq_CRT::default(); LAV_L];
+    let mut s = [LANES_PLUS_Rq_CRT::default(); LAV_L];
+    lav_sampler_g_crt(&mut b, msg);
+    let mut bs = LANES_PLUS_Rq_CRT::default();
+    // SAFETY: b and s are disjoint arrays with the same fixed length.
+    unsafe {
+        for (dst, src) in s.iter_mut().zip(&sk.s) {
+            lanes_plus_rq_to_crt(dst, src);
+        }
+        lanes_plus_rq_crt_inner_product_nomodq(&mut bs, b.as_ptr(), s.as_ptr(), LAV_L);
+        lanes_plus_crt_to_rounding(&mut out.v, &bs);
     }
-    lanes_plus_rq_crt_inner_product_nomodq(
-        &raw mut bs_crt,
-        &raw mut b_crt as *mut LANES_PLUS_Rq_CRT,
-        &raw mut s_crt as *mut LANES_PLUS_Rq_CRT,
-        40 as size_t,
-    );
-    lanes_plus_crt_to_rounding(&raw mut out.v, &raw mut bs_crt);
-    let mut ulp: R_ULP = R_ULP {
-        B_crt: &raw mut b_crt as *mut LANES_PLUS_Rq_CRT,
-        v: &raw mut out.v,
-        dim: 40 as size_t,
+
+    let ulp = R_ULP {
+        B_crt: &b,
+        v: &out.v,
     };
     let rho = LANES_PLUS_RHO {
-        rho_len: (2 as ::core::ffi::c_int * 48 as ::core::ffi::c_int
-            * 32 as ::core::ffi::c_int) as size_t,
-        extra: &raw const (*pp).A_crt as *const [LANES_PLUS_Rq_CRT; 40]
-            as *const ::core::ffi::c_void,
-        callback: eval_callback,
+        rho_len: RHO_LEN,
+        callback: &|bytes, y| eval_callback(bytes, &pp.A_crt, y),
     };
-    i = 0 as size_t;
-    while i < 48 as size_t {
-        lanes_plus_rounding_mulq0_to_crt(
-            (&raw mut q0t_crt_ntt as *mut LANES_PLUS_Rq_CRT).offset(i as isize),
-            (&raw const (*pk).t as *const LANES_PLUS_Rq).offset(i as isize),
-        );
-        rp_ntt(
-            &raw mut (*(&raw mut q0t_crt_ntt as *mut LANES_PLUS_Rq_CRT)
-                .offset(i as isize))
-                .poly_p as *mut int64_t,
-        );
-        i = i.wrapping_add(1);
-    }
+    let mut q0t_ntt = [LANES_PLUS_Rq_CRT::default(); LAV_N];
+    public_key_ntt(&mut q0t_ntt, pk);
+    let mut w2 = [LANES_PLUS_Rq::default(); LAV_N];
     loop {
-        r_prove(
-            &mut out.sigma,
-            &raw const (*pp).pp_prime,
-            &raw mut ulp,
-            &raw const (*sk).s as *const LANES_PLUS_Rq,
-            ctx,
-            Some(&rho),
-        );
-        compute_w2(
-            &raw mut w2_hat_2k as *mut LANES_PLUS_Rq,
-            &raw const (*pp).A_crt as *const [LANES_PLUS_Rq_CRT; 40],
-            out.sigma.pi.z.as_ptr(),
-            &mut out.sigma.pi.c,
-            &raw mut q0t_crt_ntt as *mut LANES_PLUS_Rq_CRT,
-        );
-        i = 0 as size_t;
-        while i < 48 as size_t {
-            j = 0 as size_t;
-            while j < 32 as size_t {
-                power2round(
-                    (&raw mut (*(&raw mut w2_hat_2k as *mut LANES_PLUS_Rq)
-                        .offset(i as isize))
-                        .poly as *mut int64_t)
-                        .offset(j as isize),
-                    w2_hat_2k[i as usize].poly[j as usize],
-                    lav_k,
-                );
-                j = j.wrapping_add(1);
+        // SAFETY: the caller supplies the sampler's CPU features, and the
+        // statement and secret key both contain LAV_L polynomials.
+        unsafe { r_prove(&mut out.sigma, &pp.pp_prime, &ulp, &sk.s, ctx, Some(&rho)) };
+        let z = out
+            .sigma
+            .pi
+            .z
+            .as_slice()
+            .try_into()
+            .expect("prover dimension");
+        compute_w2(&mut w2, &pp.A_crt, z, &out.sigma.pi.c, &q0t_ntt);
+
+        // Accumulate the norm check across every coefficient before branching.
+        const BOUND: u64 = 33_523_200;
+        let mut reject = 0u64;
+        for poly in &w2 {
+            for &coeff in &poly.poly {
+                let (_, low) = power2round(coeff);
+                let x = low as u64;
+                reject |= BOUND.wrapping_sub(x) | x.wrapping_sub(BOUND.wrapping_neg());
             }
-            i = i.wrapping_add(1);
         }
-        if !(norm_check(
-            &raw mut w2_hat_2k as *mut LANES_PLUS_Rq,
-            48 as size_t,
-            w2_hat_bound,
-        ) >> 63 as ::core::ffi::c_int != 0)
-        {
+        if reject >> 63 == 0 {
             break;
         }
-    };
-}
-unsafe fn ver_callback(
-    out: &mut [u8],
-    extra: *const ::core::ffi::c_void,
-    _: &[LANES_PLUS_Rq_CRT],
-) {
-    let w2_prime = extra.cast::<LANES_PLUS_Rq>();
-    let mut i: size_t = 0;
-    let mut j: size_t = 0;
-    let mut tmp: int64_t = 0;
-    i = 0 as size_t;
-    while i < 48 as size_t {
-        j = 0 as size_t;
-        while j < 32 as size_t {
-            let high = power2round(&raw mut tmp, (*w2_prime.add(i)).poly[j], lav_k) as u16;
-            let offset = 2 * (32 * i + j);
-            out[offset..offset + 2].copy_from_slice(&high.to_le_bytes());
-            j = j.wrapping_add(1);
-        }
-        i = i.wrapping_add(1);
     }
 }
-pub unsafe fn lav_verify(
-    mut pp: *const LAV_PP,
-    mut pk: *const LAV_PK,
-    mut m: *const ::core::ffi::c_uchar,
-    mlen: size_t,
-    in_0: &LAV_VRF,
-) -> ::core::ffi::c_int {
-    let mut b_crt: [LANES_PLUS_Rq_CRT; 40] = [LANES_PLUS_Rq_CRT {
-        poly_q0: [0; 32],
-        poly_p: [0; 32],
-    }; 40];
-    let mut q0t_crt_ntt: [LANES_PLUS_Rq_CRT; 48] = [LANES_PLUS_Rq_CRT {
-        poly_q0: [0; 32],
-        poly_p: [0; 32],
-    }; 48];
-    let mut w2_prime: [LANES_PLUS_Rq; 48] = [LANES_PLUS_Rq { poly: [0; 32] }; 48];
-    let mut i: size_t = 0;
-    if in_0.sigma.pi.z.len() != b_crt.len() {
+
+/// Verifies a LaV output and proof. Returns 1 on success and 0 on rejection.
+pub fn lav_verify(pp: &LAV_PP, pk: &LAV_PK, msg: &[u8], proof: &LAV_VRF) -> i32 {
+    let Ok(z) = proof.sigma.pi.z.as_slice().try_into() else {
         return 0;
-    }
-    lav_sampler_g_crt(&raw mut b_crt as *mut LANES_PLUS_Rq_CRT, m, mlen);
-    i = 0 as size_t;
-    while i < 48 as size_t {
-        lanes_plus_rounding_mulq0_to_crt(
-            (&raw mut q0t_crt_ntt as *mut LANES_PLUS_Rq_CRT).offset(i as isize),
-            (&raw const (*pk).t as *const LANES_PLUS_Rq).offset(i as isize),
-        );
-        rp_ntt(
-            &raw mut (*(&raw mut q0t_crt_ntt as *mut LANES_PLUS_Rq_CRT)
-                .offset(i as isize))
-                .poly_p as *mut int64_t,
-        );
-        i = i.wrapping_add(1);
-    }
-    compute_w2(
-        &raw mut w2_prime as *mut LANES_PLUS_Rq,
-        &raw const (*pp).A_crt as *const [LANES_PLUS_Rq_CRT; 40],
-        in_0.sigma.pi.z.as_ptr(),
-        &raw const in_0.sigma.pi.c,
-        &raw mut q0t_crt_ntt as *mut LANES_PLUS_Rq_CRT,
-    );
-    let mut ulp: R_ULP = R_ULP {
-        B_crt: &raw mut b_crt as *mut LANES_PLUS_Rq_CRT,
-        v: &raw const in_0.v,
-        dim: 40 as size_t,
+    };
+    let mut b = [LANES_PLUS_Rq_CRT::default(); LAV_L];
+    lav_sampler_g_crt(&mut b, msg);
+    let mut q0t_ntt = [LANES_PLUS_Rq_CRT::default(); LAV_N];
+    public_key_ntt(&mut q0t_ntt, pk);
+    let mut w2 = [LANES_PLUS_Rq::default(); LAV_N];
+    compute_w2(&mut w2, &pp.A_crt, z, &proof.sigma.pi.c, &q0t_ntt);
+
+    let ulp = R_ULP {
+        B_crt: &b,
+        v: &proof.v,
     };
     let rho = LANES_PLUS_RHO {
-        rho_len: (2 as ::core::ffi::c_int * 48 as ::core::ffi::c_int
-            * 32 as ::core::ffi::c_int) as size_t,
-        extra: &raw mut w2_prime as *mut LANES_PLUS_Rq as *const ::core::ffi::c_void,
-        callback: ver_callback,
+        rho_len: RHO_LEN,
+        callback: &|out, _| {
+            for (bytes, poly) in out.chunks_exact_mut(2 * 32).zip(&w2) {
+                write_high_bits(bytes, poly);
+            }
+        },
     };
-    return r_ver(
-        &raw const (*pp).pp_prime,
-        &raw mut ulp,
-        &in_0.sigma,
-        Some(&rho),
-    );
+    // SAFETY: the statement has LAV_L elements, matching z. The LANES
+    // verifier checks the length of gamma before reading it.
+    unsafe { r_ver(&pp.pp_prime, &ulp, &proof.sigma, Some(&rho)) }
 }

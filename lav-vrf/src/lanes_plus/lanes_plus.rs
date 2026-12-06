@@ -1,6 +1,6 @@
 use super::lanes_plus_rq::{
     lanes_plus_r_add, lanes_plus_r_mul, lanes_plus_rq_crt_add_nomodq,
-    lanes_plus_rq_crt_inner_product_nomodq, lanes_plus_rq_crt_mul, lanes_plus_rq_crt_sub,
+    lanes_plus_rq_crt_inner_product_nomodq, lanes_plus_rq_crt_mul, lanes_plus_rq_crt_sub_assign,
     lanes_plus_rq_to_crt,
 };
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
@@ -59,10 +59,9 @@ pub struct LANES_PLUS_PROOF {
 }
 /// Optional callback to append `rho_len` bytes to the LANES+ transcript.
 #[derive(Copy, Clone)]
-pub struct LANES_PLUS_RHO {
-    pub rho_len: size_t,
-    pub extra: *const ::core::ffi::c_void,
-    pub callback: unsafe fn(&mut [u8], *const ::core::ffi::c_void, &[LANES_PLUS_Rq_CRT]),
+pub struct LANES_PLUS_RHO<'a> {
+    pub rho_len: usize,
+    pub callback: &'a dyn Fn(&mut [u8], &[LANES_PLUS_Rq_CRT]),
 }
 #[inline]
 unsafe fn ct_lt(x: uint64_t, y: uint64_t) -> uint64_t {
@@ -201,7 +200,7 @@ unsafe fn hash(
     mut com_pub: *const LANES_PLUS_COM_PUB,
     mut w_crt: *const LANES_PLUS_Rq_CRT,
     dim_r: size_t,
-    rho: Option<&LANES_PLUS_RHO>,
+    rho: Option<&LANES_PLUS_RHO<'_>>,
     rho_in: &[LANES_PLUS_Rq_CRT],
 ) {
     let mut transcript = Vec::new();
@@ -320,7 +319,7 @@ unsafe fn hash(
             .checked_add(rho.rho_len)
             .expect("LaV transcript length overflow");
         transcript.resize(len, 0);
-        (rho.callback)(&mut transcript[offset..], rho.extra, rho_in);
+        (rho.callback)(&mut transcript[offset..], rho_in);
     }
     Shake256::digest_xof(&transcript, &mut hash_out);
     i = 0 as size_t;
@@ -435,7 +434,7 @@ pub unsafe fn lanes_plus_prove(
     mut com_pub: *const LANES_PLUS_COM_PUB,
     mut com_sec: *const LANES_PLUS_COM_SEC,
     mut ctx: *mut aes256ctr_ctx,
-    rho: Option<&LANES_PLUS_RHO>,
+    rho: Option<&LANES_PLUS_RHO<'_>>,
 ) {
     let mut u_crt: LANES_PLUS_Rq_CRT = LANES_PLUS_Rq_CRT {
         poly_q0: [0; 32],
@@ -560,7 +559,7 @@ pub unsafe fn lanes_plus_ver(
     mut ulp: *const LANES_PLUS_ULP,
     mut com_pub: *const LANES_PLUS_COM_PUB,
     in_0: &LANES_PLUS_PROOF,
-    rho: Option<&LANES_PLUS_RHO>,
+    rho: Option<&LANES_PLUS_RHO<'_>>,
 ) -> ::core::ffi::c_int {
     let mut f_crt: LANES_PLUS_Rq_CRT = LANES_PLUS_Rq_CRT {
         poly_q0: [0; 32],
@@ -628,7 +627,7 @@ pub unsafe fn lanes_plus_ver(
         &raw mut buf_crt,
     );
     lanes_plus_rq_crt_mul(&raw mut buf_crt, &raw mut c_crt, (*ulp).t_crt);
-    lanes_plus_rq_crt_sub(&raw mut w_prime_crt, &raw mut w_prime_crt, &raw mut buf_crt);
+    lanes_plus_rq_crt_sub_assign(&mut w_prime_crt, &buf_crt);
     hash(
         &raw mut c_prime,
         pp,

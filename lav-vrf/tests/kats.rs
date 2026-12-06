@@ -67,18 +67,18 @@ impl Kat {
     fn parameters(&self) -> Box<LAV_PP> {
         let mut pp = Box::<LAV_PP>::new_uninit();
         // Match the reference driver's zero-initialized parameter storage, on the heap.
-        unsafe {
+        let mut pp = unsafe {
             pp.as_mut_ptr().write_bytes(0, 1);
-            let mut pp = pp.assume_init();
-            lav_paramgen(&mut *pp, &mut self.rng("param_seed"));
-            pp
-        }
+            pp.assume_init()
+        };
+        lav_paramgen(&mut pp, &mut self.rng("param_seed"));
+        pp
     }
 
     fn keypair(&self, pp: &LAV_PP) -> (LAV_PK, LAV_SK) {
         let mut pk = unsafe { mem::zeroed() };
         let mut sk = unsafe { mem::zeroed() };
-        unsafe { lav_keygen(&mut pk, &mut sk, pp, &mut self.rng("key_seed")) };
+        lav_keygen(&mut pk, &mut sk, pp, &mut self.rng("key_seed"));
         (pk, sk)
     }
 
@@ -179,15 +179,7 @@ fn evaluate() {
         let (pk, sk) = kat.keypair(&pp);
 
         unsafe {
-            lav_eval(
-                &mut out,
-                &*pp,
-                &pk,
-                &sk,
-                msg.as_ptr(),
-                msg.len(),
-                &mut kat.rng("eval_seed"),
-            );
+            lav_eval(&mut out, &pp, &pk, &sk, &msg, &mut kat.rng("eval_seed"));
         }
         kat.output(&mut out);
     }
@@ -213,9 +205,7 @@ fn verify_reference_proofs() {
         out.sigma.pi.lanes_proof.gamma.resize(GAMMA_LEN, 0);
         kat.output(&mut out);
 
-        let verify_proof = |msg: &[u8], out: &LAV_VRF| unsafe {
-            lav_verify(&*pp, &pk, msg.as_ptr(), msg.len(), out)
-        };
+        let verify_proof = |msg: &[u8], out: &LAV_VRF| lav_verify(&pp, &pk, msg, out);
         let verify = |name: &str, msg: &[u8], out: &LAV_VRF| {
             let expected = kat.fields[name].parse::<i32>().unwrap();
             let actual = verify_proof(msg, out);

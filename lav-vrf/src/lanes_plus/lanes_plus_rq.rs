@@ -30,7 +30,7 @@ unsafe fn con_add(x: uint64_t, q: uint64_t) -> uint64_t {
     return x.wrapping_add((x >> 63 as ::core::ffi::c_int).wrapping_neg() & q);
 }
 #[inline]
-unsafe fn lanes_plantard(
+fn lanes_plantard(
     a: uint64_t,
     b: uint64_t,
     r: uint64_t,
@@ -41,7 +41,7 @@ unsafe fn lanes_plantard(
         >> 32 as ::core::ffi::c_int;
 }
 #[inline]
-unsafe fn lanes_plantard_const(
+fn lanes_plantard_const(
     a: uint64_t,
     b: uint64_t,
     q: uint64_t,
@@ -49,11 +49,11 @@ unsafe fn lanes_plantard_const(
     return lanes_plantard(a, b, 1 as uint64_t, q);
 }
 #[inline]
-unsafe fn lanes_plus_modq0(a: uint64_t) -> uint64_t {
+pub(crate) fn lanes_plus_modq0(a: uint64_t) -> uint64_t {
     return lanes_plantard_const(a, 302405640552615601 as uint64_t, lanes_plus_q0);
 }
 #[inline]
-unsafe fn lanes_plus_modp_plantard(a: uint64_t, b: uint64_t) -> uint64_t {
+fn lanes_plus_modp_plantard(a: uint64_t, b: uint64_t) -> uint64_t {
     return lanes_plantard(a, b, 5206161166958592001 as uint64_t, lanes_plus_p);
 }
 #[inline]
@@ -64,11 +64,11 @@ unsafe fn lanes_plus_modp_plantard_const(
     return lanes_plantard(a, b, 1 as uint64_t, lanes_plus_p);
 }
 #[inline]
-unsafe fn lanes_plus_modp_plantard_convert(a: uint64_t) -> uint64_t {
+fn lanes_plus_modp_plantard_convert(a: uint64_t) -> uint64_t {
     return lanes_plantard_const(a, 12191446746712278813 as uint64_t, lanes_plus_p);
 }
 #[inline]
-unsafe fn lanes_plus_modp(a: uint64_t) -> uint64_t {
+pub(crate) fn lanes_plus_modp(a: uint64_t) -> uint64_t {
     return lanes_plus_modp_plantard_convert(lanes_plus_modp_plantard(a, 1 as uint64_t));
 }
 #[inline]
@@ -713,30 +713,17 @@ pub unsafe fn lanes_plus_rq_crt_add(
     lanes_plus_rq_crt_add_nomodq(out, a, b);
     lanes_plus_rq_crt_modq(out);
 }
-pub unsafe fn lanes_plus_rq_crt_sub_nomodq(
-    mut out: *mut LANES_PLUS_Rq_CRT,
-    mut a: *const LANES_PLUS_Rq_CRT,
-    mut b: *const LANES_PLUS_Rq_CRT,
-) {
-    let mut i: size_t = 0;
-    i = 0 as size_t;
-    while i < 32 as size_t {
-        (*out).poly_q0[i as usize] = (((*a).poly_q0[i as usize]
-            - (*b).poly_q0[i as usize]) as uint64_t)
-            .wrapping_add(lanes_plus_q0) as int32_t;
-        (*out).poly_p[i as usize] = (((*a).poly_p[i as usize] - (*b).poly_p[i as usize])
-            as uint64_t)
-            .wrapping_add(lanes_plus_p) as int64_t;
-        i = i.wrapping_add(1);
+pub fn lanes_plus_rq_crt_sub_assign_nomodq(a: &mut LANES_PLUS_Rq_CRT, b: &LANES_PLUS_Rq_CRT) {
+    for i in 0..a.poly_q0.len() {
+        a.poly_q0[i] = ((a.poly_q0[i] - b.poly_q0[i]) as u64).wrapping_add(lanes_plus_q0) as i32;
+        a.poly_p[i] = ((a.poly_p[i] - b.poly_p[i]) as u64).wrapping_add(lanes_plus_p) as i64;
     }
 }
-pub unsafe fn lanes_plus_rq_crt_sub(
-    mut out: *mut LANES_PLUS_Rq_CRT,
-    mut a: *const LANES_PLUS_Rq_CRT,
-    mut b: *const LANES_PLUS_Rq_CRT,
-) {
-    lanes_plus_rq_crt_sub_nomodq(out, a, b);
-    lanes_plus_rq_crt_modq(out);
+
+pub fn lanes_plus_rq_crt_sub_assign(a: &mut LANES_PLUS_Rq_CRT, b: &LANES_PLUS_Rq_CRT) {
+    lanes_plus_rq_crt_sub_assign_nomodq(a, b);
+    // SAFETY: the reduction operates in place on this polynomial.
+    unsafe { lanes_plus_rq_crt_modq(a) };
 }
 pub unsafe fn lanes_plus_rq_crt_inner_product_nomodq(
     mut out: *mut LANES_PLUS_Rq_CRT,
