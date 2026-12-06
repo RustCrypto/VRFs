@@ -1,3 +1,5 @@
+use super::LANES_QHAT;
+
 pub use super::lanes_rqhat::{LANES_Rqhat, LANES_Rqhat_16};
 
 pub use crate::prg::aes256ctr::Aes256Ctr as aes256ctr_ctx;
@@ -8,9 +10,8 @@ pub type int16_t = i16;
 pub type uint32_t = u32;
 pub type int64_t = i64;
 pub type uint64_t = u64;
-static mut lanes_qhat: uint64_t = 67112897 as uint64_t;
 #[inline]
-unsafe fn ct_lt(x: uint64_t, y: uint64_t) -> uint64_t {
+fn ct_lt(x: uint64_t, y: uint64_t) -> uint64_t {
     return x.wrapping_sub(y);
 }
 #[inline]
@@ -38,7 +39,7 @@ unsafe fn load_32(mut x: *const ::core::ffi::c_uchar) -> uint32_t {
             << 24 as ::core::ffi::c_int;
 }
 #[inline]
-unsafe fn lanes_plantard(
+fn lanes_plantard(
     a: uint64_t,
     b: uint64_t,
     r: uint64_t,
@@ -49,7 +50,7 @@ unsafe fn lanes_plantard(
         >> 32 as ::core::ffi::c_int;
 }
 #[inline]
-unsafe fn lanes_plantard_const(
+fn lanes_plantard_const(
     a: uint64_t,
     b: uint64_t,
     q: uint64_t,
@@ -57,14 +58,15 @@ unsafe fn lanes_plantard_const(
     return lanes_plantard(a, b, 1 as uint64_t, q);
 }
 #[inline]
-unsafe fn lanes_modqhat_plantard_const(a: uint64_t, b: uint64_t) -> uint64_t {
-    return lanes_plantard_const(a, b, lanes_qhat);
+fn lanes_modqhat_plantard_const(a: uint64_t, b: uint64_t) -> uint64_t {
+    return lanes_plantard_const(a, b, LANES_QHAT);
 }
 #[inline]
-unsafe fn lanes_modqhat(a: uint64_t) -> uint64_t {
+fn lanes_modqhat(a: uint64_t) -> uint64_t {
     return lanes_modqhat_plantard_const(a, 274861388769 as uint64_t);
 }
-static mut sampler_zzqhat_check: uint32_t = 4228112511 as uint32_t;
+// Largest multiple of qhat in the 32-bit draw range (exclusive limit).
+const ZZQHAT_LIMIT: u64 = (1u64 << 32) / LANES_QHAT * LANES_QHAT;
 #[inline]
 unsafe fn lanes_sampler_zzqhat(
     mut buf: *mut uint8_t,
@@ -83,7 +85,7 @@ unsafe fn lanes_sampler_zzqhat(
         *buf_head = (*buf_head).offset(4 as ::core::ffi::c_int as isize);
         *buf_rem = (*buf_rem).wrapping_sub(4 as size_t);
         if !(1 as uint64_t
-            ^ ct_lt(x as uint64_t, sampler_zzqhat_check as uint64_t)
+            ^ ct_lt(x as uint64_t, ZZQHAT_LIMIT)
                 >> 63 as ::core::ffi::c_int != 0)
         {
             break;

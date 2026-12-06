@@ -1,3 +1,5 @@
+use super::LANES_QHAT;
+
 pub use super::lanes_rqhat::LANES_Rqhat;
 use super::lanes_rqhat::{
     lanes_rqhat_add, lanes_rqhat_add_nomodqhat, lanes_rqhat_inner_product_nomodqhat_b,
@@ -43,7 +45,6 @@ pub struct LANES_MP_VER {
     pub b: *const [LANES_Rqhat; 22],
     pub b_z: *const LANES_Rqhat,
 }
-static mut lanes_qhat: uint64_t = 67112897 as uint64_t;
 #[inline]
 unsafe fn check_rqhat_equal(
     mut a: *const LANES_Rqhat,
@@ -60,7 +61,7 @@ unsafe fn check_rqhat_equal(
     return 1 as ::core::ffi::c_int;
 }
 #[inline]
-unsafe fn lanes_plantard(
+fn lanes_plantard(
     a: uint64_t,
     b: uint64_t,
     r: uint64_t,
@@ -71,7 +72,7 @@ unsafe fn lanes_plantard(
         >> 32 as ::core::ffi::c_int;
 }
 #[inline]
-unsafe fn lanes_plantard_const(
+fn lanes_plantard_const(
     a: uint64_t,
     b: uint64_t,
     q: uint64_t,
@@ -79,11 +80,11 @@ unsafe fn lanes_plantard_const(
     return lanes_plantard(a, b, 1 as uint64_t, q);
 }
 #[inline]
-unsafe fn lanes_modqhat_plantard_const(a: uint64_t, b: uint64_t) -> uint64_t {
-    return lanes_plantard_const(a, b, lanes_qhat);
+fn lanes_modqhat_plantard_const(a: uint64_t, b: uint64_t) -> uint64_t {
+    return lanes_plantard_const(a, b, LANES_QHAT);
 }
 #[inline]
-unsafe fn lanes_modqhat(a: uint64_t) -> uint64_t {
+fn lanes_modqhat(a: uint64_t) -> uint64_t {
     return lanes_modqhat_plantard_const(a, 274861388769 as uint64_t);
 }
 pub unsafe fn lanes_mp_prove(
@@ -141,7 +142,7 @@ pub unsafe fn lanes_mp_prove(
                 *fresh0 = (*fresh0 as uint64_t)
                     .wrapping_add(
                         (3 as uint64_t)
-                            .wrapping_mul(lanes_qhat)
+                            .wrapping_mul(LANES_QHAT)
                             .wrapping_sub(
                                 (x
                                     * alpha_b_y_2[i as usize]
@@ -202,7 +203,7 @@ pub unsafe fn lanes_mp_prove(
                     .wrapping_add(k) as usize];
                 *fresh1 = (*fresh1 as uint64_t)
                     .wrapping_add(
-                        lanes_qhat
+                        LANES_QHAT
                             .wrapping_add(
                                 (x_0
                                     * alpha_b_y[i as usize]
@@ -294,7 +295,7 @@ pub unsafe fn lanes_mp_ver(in_0: *const LANES_MP_VER) -> ::core::ffi::c_int {
     while i < 128 as size_t {
         f_sum.poly[i as usize] = lanes_modqhat(
             ((f_sum.poly[i as usize] + f.poly[i as usize]) as uint64_t)
-                .wrapping_add(lanes_qhat)
+                .wrapping_add(LANES_QHAT)
                 .wrapping_sub(buf.poly[i as usize] as uint64_t),
         ) as int64_t;
         i = i.wrapping_add(1);
