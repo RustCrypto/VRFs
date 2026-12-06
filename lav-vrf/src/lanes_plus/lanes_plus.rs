@@ -137,114 +137,30 @@ fn hash(
     rho_in: &[LANES_PLUS_Rq_CRT],
 ) {
     let mut transcript = Vec::new();
-    let mut hash_out: [::core::ffi::c_uchar; 32] = [0; 32];
-    let mut i: size_t = 0;
-    let mut j: size_t = 0;
-    let mut k: size_t = 0;
-    i = 0 as size_t;
-    while i < 7 as size_t {
-        j = 0 as size_t;
-        while j
-            < (6 as ::core::ffi::c_int + 7 as ::core::ffi::c_int
-                + 6 as ::core::ffi::c_int + 3 as ::core::ffi::c_int) as size_t
-        {
-            k = 0 as size_t;
-            while k < 128 as size_t {
-                store_32(
-                    &mut transcript,
-                    pp.B0[i as usize][j as usize].poly[k as usize] as uint32_t,
-                );
-                k = k.wrapping_add(1);
+    for row in pp.B0.iter().chain(&pp.b) {
+        for poly in row {
+            for &coeff in &poly.poly {
+                store_32(&mut transcript, coeff as u32);
             }
-            j = j.wrapping_add(1);
         }
-        i = i.wrapping_add(1);
     }
-    i = 0 as size_t;
-    while i < (6 as ::core::ffi::c_int + 3 as ::core::ffi::c_int) as size_t {
-        j = 0 as size_t;
-        while j
-            < (6 as ::core::ffi::c_int + 7 as ::core::ffi::c_int
-                + 6 as ::core::ffi::c_int + 3 as ::core::ffi::c_int) as size_t
-        {
-            k = 0 as size_t;
-            while k < 128 as size_t {
-                store_32(
-                    &mut transcript,
-                    pp.b[i as usize][j as usize].poly[k as usize] as uint32_t,
-                );
-                k = k.wrapping_add(1);
-            }
-            j = j.wrapping_add(1);
+    for poly in ulp.A_crt.iter().chain([ulp.B_crt, ulp.t_crt]) {
+        for (&q0, &p) in poly.poly_q0.iter().zip(&poly.poly_p) {
+            transcript.push(q0 as u8);
+            store_32(&mut transcript, p as u32);
         }
-        i = i.wrapping_add(1);
     }
-    i = 0 as size_t;
-    while i < ulp.A_crt.len() {
-        j = 0 as size_t;
-        while j < 32 as size_t {
-            transcript.push(ulp.A_crt[i].poly_q0[j as usize] as u8);
-            store_32(
-                &mut transcript,
-                ulp.A_crt[i].poly_p[j as usize] as uint32_t,
-            );
-            j = j.wrapping_add(1);
+    for &coeff in ulp.G1.as_flattened().iter().chain(ulp.G2.as_flattened()) {
+        store_40(&mut transcript, coeff as u64);
+    }
+    for poly in com_pub.t0.iter().chain(&com_pub.t) {
+        for &coeff in &poly.poly {
+            store_32(&mut transcript, coeff as u32);
         }
-        i = i.wrapping_add(1);
     }
-    i = 0 as size_t;
-    while i < 32 as size_t {
-        transcript.push(ulp.B_crt.poly_q0[i as usize] as u8);
-        store_32(&mut transcript, ulp.B_crt.poly_p[i as usize] as uint32_t);
-        i = i.wrapping_add(1);
-    }
-    i = 0 as size_t;
-    while i < 32 as size_t {
-        transcript.push(ulp.t_crt.poly_q0[i as usize] as u8);
-        store_32(&mut transcript, ulp.t_crt.poly_p[i as usize] as uint32_t);
-        i = i.wrapping_add(1);
-    }
-    i = 0 as size_t;
-    while i < 32 as size_t {
-        j = 0 as size_t;
-        while j < 32 as size_t {
-            store_40(&mut transcript, ulp.G1[i][j as usize] as uint64_t);
-            j = j.wrapping_add(1);
-        }
-        i = i.wrapping_add(1);
-    }
-    i = 0 as size_t;
-    while i < 32 as size_t {
-        j = 0 as size_t;
-        while j < (4 as ::core::ffi::c_int * 32 as ::core::ffi::c_int) as size_t {
-            store_40(&mut transcript, ulp.G2[i][j as usize] as uint64_t);
-            j = j.wrapping_add(1);
-        }
-        i = i.wrapping_add(1);
-    }
-    i = 0 as size_t;
-    while i < 7 as size_t {
-        j = 0 as size_t;
-        while j < 128 as size_t {
-            store_32(&mut transcript, com_pub.t0[i as usize].poly[j as usize] as uint32_t);
-            j = j.wrapping_add(1);
-        }
-        i = i.wrapping_add(1);
-    }
-    i = 0 as size_t;
-    while i < 6 as size_t {
-        j = 0 as size_t;
-        while j < 128 as size_t {
-            store_32(&mut transcript, com_pub.t[i as usize].poly[j as usize] as uint32_t);
-            j = j.wrapping_add(1);
-        }
-        i = i.wrapping_add(1);
-    }
-    i = 0 as size_t;
-    while i < 32 as size_t {
-        transcript.push(w_crt.poly_q0[i as usize] as u8);
-        store_32(&mut transcript, w_crt.poly_p[i as usize] as uint32_t);
-        i = i.wrapping_add(1);
+    for (&q0, &p) in w_crt.poly_q0.iter().zip(&w_crt.poly_p) {
+        transcript.push(q0 as u8);
+        store_32(&mut transcript, p as u32);
     }
     if let Some(rho) = rho {
         let offset = transcript.len();
@@ -254,17 +170,12 @@ fn hash(
         transcript.resize(len, 0);
         (rho.callback)(&mut transcript[offset..], rho_in);
     }
+    let mut hash_out = [0; 32];
     Shake256::digest_xof(&transcript, &mut hash_out);
-    i = 0 as size_t;
-    while i < 32 as size_t {
-        let mut x: int8_t = (hash_out[i as usize] as ::core::ffi::c_int
-            & 15 as ::core::ffi::c_int) as int8_t;
-        let mut y: int8_t = (hash_out[i as usize] as ::core::ffi::c_int
-            >> 4 as ::core::ffi::c_int & 1 as ::core::ffi::c_int) as int8_t;
-        c.poly[i as usize] = ((1 as ::core::ffi::c_int
-            - 2 as ::core::ffi::c_int * y as ::core::ffi::c_int)
-            * (x as ::core::ffi::c_int + 1 as ::core::ffi::c_int)) as int64_t;
-        i = i.wrapping_add(1);
+    for (coeff, byte) in c.poly.iter_mut().zip(hash_out) {
+        let magnitude = i64::from(byte & 15) + 1;
+        let sign = i64::from((byte >> 4) & 1);
+        *coeff = (1 - 2 * sign) * magnitude;
     }
 }
 fn set_ulp_prime_fixed(
@@ -330,8 +241,6 @@ pub fn lanes_plus_prove(
     let mut L: [[int64_t; 192]; 64] = [[0; 192]; 64];
     let mut lanes_u: [int64_t; 64] = [0; 64];
     let mut lanes_s: [int64_t; 192] = [0; 192];
-    let mut i: size_t = 0;
-    let mut j: size_t = 0;
     let dim_r = ulp.A_crt.len();
     assert_eq!(dim_r, com_sec.r.len());
     out.z.resize(dim_r, LANES_PLUS_Rq::default());
@@ -343,20 +252,16 @@ pub fn lanes_plus_prove(
     set_ulp_prime_fixed(&mut L, &mut lanes_u, ulp.G1, ulp.G2);
     build_lanes_m(&mut lanes_s, &com_sec.u, com_sec.m, com_sec.v);
     loop {
-        i = 0 as size_t;
-        while i < dim_r {
+        for i in 0..dim_r {
             gaussian_sampler_phieta(&mut y[i].poly, ctx);
             lanes_plus_rq_to_crt(&mut y_crt[i], &y[i]);
-            i = i.wrapping_add(1);
         }
         lanes_plus_rq_crt_inner_product_nomodq(&mut w_crt, ulp.A_crt, &y_crt);
         lanes_plus_rq_crt_add_assign(&mut w_crt, &Bu_crt);
         hash(&mut out.c, pp, ulp, com_pub, &w_crt, rho, &y_crt);
-        i = 0 as size_t;
-        while i < dim_r {
+        for i in 0..dim_r {
             cr[i] = lanes_plus_r_mul(&out.c, &com_sec.r[i]);
             lanes_plus_r_add(&mut out.z[i], &y[i], &cr[i]);
-            i = i.wrapping_add(1);
         }
         let cm = lanes_plus_r_mul(&out.c, com_sec.m);
         lanes_plus_r_add(&mut out.f, &com_sec.u, &cm);
@@ -405,7 +310,6 @@ pub fn lanes_plus_ver(
     let mut f_prime: LANES_PLUS_Rq = LANES_PLUS_Rq { poly: [0; 32] };
     let mut L: [[int64_t; 192]; 64] = [[0; 192]; 64];
     let mut lanes_u: [int64_t; 64] = [0; 64];
-    let mut i: size_t = 0;
     let mut buf_crt: LANES_PLUS_Rq_CRT = LANES_PLUS_Rq_CRT {
         poly_q0: [0; 32],
         poly_p: [0; 32],
@@ -424,17 +328,13 @@ pub fn lanes_plus_ver(
         return 0 as ::core::ffi::c_int;
     }
     let mut z_crt = vec![LANES_PLUS_Rq_CRT::default(); ulp.A_crt.len()];
-    i = 0 as size_t;
-    while i < ulp.A_crt.len() {
+    for i in 0..ulp.A_crt.len() {
         lanes_plus_rq_to_crt(&mut z_crt[i], &in_0.z[i]);
-        i = i.wrapping_add(1);
     }
-    i = 0 as size_t;
-    while i < 32 as size_t {
+    for i in 0usize..32 {
         offset.poly[i as usize] = LANES_PLUS_Q0
             .wrapping_sub(1 as uint64_t)
             .wrapping_div(2 as uint64_t) as int64_t;
-        i = i.wrapping_add(1);
     }
     offset = lanes_plus_r_mul(&offset, &in_0.c);
     lanes_plus_r_add(&mut f_prime, &in_0.f, &offset);
@@ -447,12 +347,10 @@ pub fn lanes_plus_ver(
     lanes_plus_rq_crt_mul(&mut buf_crt, &c_crt, ulp.t_crt);
     lanes_plus_rq_crt_sub_assign(&mut w_prime_crt, &buf_crt);
     hash(&mut c_prime, pp, ulp, com_pub, &w_prime_crt, rho, &[]);
-    i = 0 as size_t;
-    while i < 32 as size_t {
+    for i in 0usize..32 {
         if in_0.c.poly[i as usize] != c_prime.poly[i as usize] {
             return 0 as ::core::ffi::c_int;
         }
-        i = i.wrapping_add(1);
     }
     set_ulp_prime_fixed(&mut L, &mut lanes_u, ulp.G1, ulp.G2);
     set_ulp_prime(&mut L, &mut lanes_u, &in_0.c, &in_0.f);

@@ -44,7 +44,7 @@ fn lanes_plantard(
     r: uint64_t,
     q: uint64_t,
 ) -> uint64_t {
-    let mut c: uint64_t = a.wrapping_mul(b).wrapping_mul(r);
+    let c: uint64_t = a.wrapping_mul(b).wrapping_mul(r);
     return (c >> 32 as ::core::ffi::c_int).wrapping_add(1 as uint64_t).wrapping_mul(q)
         >> 32 as ::core::ffi::c_int;
 }
@@ -143,17 +143,9 @@ const ZETA_RQHAT_INV: &[u64; 32] = &[
 ];
 pub fn lanes_rqhat_ntt(a: &mut LANES_Rqhat) {
     let mut t: size_t = (128 as ::core::ffi::c_int >> 1 as ::core::ffi::c_int) as size_t;
-    let mut m: size_t = 0;
-    let mut i: size_t = 0;
-    let mut j: size_t = 0;
-    let mut j_first: size_t = 0;
-    let mut j_last: size_t = 0;
-    let mut u: uint64_t = 0;
-    let mut v: uint64_t = 0;
-    i = 0 as size_t;
-    while i < (128 as ::core::ffi::c_int >> 1 as ::core::ffi::c_int) as size_t {
-        u = lanes_modqhat_plantard_convert(a.poly[i as usize] as uint64_t);
-        v = lanes_modqhat_plantard_const(
+    for i in 0usize..64 {
+        let u = lanes_modqhat_plantard_convert(a.poly[i as usize] as uint64_t);
+        let v = lanes_modqhat_plantard_const(
             a
                 .poly[i
                 .wrapping_add(
@@ -167,19 +159,16 @@ pub fn lanes_rqhat_ntt(a: &mut LANES_Rqhat) {
             .wrapping_add(
                 (128 as ::core::ffi::c_int >> 1 as ::core::ffi::c_int) as size_t,
             ) as usize] = con_add(u.wrapping_sub(v), LANES_QHAT) as int64_t;
-        i = i.wrapping_add(1);
     }
-    m = 2 as size_t;
+    let mut m = 2 as size_t;
     while m < 32 as size_t {
         t >>= 1 as ::core::ffi::c_int;
-        i = 0 as size_t;
-        while i < m {
-            j_first = (2 as size_t).wrapping_mul(i).wrapping_mul(t);
-            j_last = j_first.wrapping_add(t);
-            j = j_first;
-            while j < j_last {
-                u = a.poly[j as usize] as uint64_t;
-                v = lanes_modqhat_plantard_const(
+        for i in 0..m {
+            let j_first = (2 as size_t).wrapping_mul(i).wrapping_mul(t);
+            let j_last = j_first.wrapping_add(t);
+            for j in j_first..j_last {
+                let u = a.poly[j as usize] as uint64_t;
+                let v = lanes_modqhat_plantard_const(
                     a.poly[j.wrapping_add(t) as usize] as uint64_t,
                     ZETA_RQHAT[m.wrapping_add(i) as usize],
                 );
@@ -189,52 +178,37 @@ pub fn lanes_rqhat_ntt(a: &mut LANES_Rqhat) {
                     u.wrapping_sub(v),
                     LANES_QHAT,
                 ) as int64_t;
-                j = j.wrapping_add(1);
             }
-            i = i.wrapping_add(1);
         }
         m <<= 1 as ::core::ffi::c_int;
     }
 }
 pub fn lanes_rqhat_intt(a: &mut LANES_Rqhat) {
     let mut t: size_t = SUBRING_SIZE;
-    let mut m: size_t = 0;
-    let mut i: size_t = 0;
-    let mut j: size_t = 0;
-    let mut j_first: size_t = 0;
-    let mut j_last: size_t = 0;
-    let mut h: size_t = 0;
-    let mut u: uint64_t = 0;
-    let mut v: uint64_t = 0;
-    m = 32 as size_t;
+    let mut m = 32 as size_t;
     while m > 2 as size_t {
-        j_first = 0 as size_t;
-        h = m >> 1 as ::core::ffi::c_int;
-        i = 0 as size_t;
-        while i < h {
-            j_last = j_first.wrapping_add(t);
-            j = j_first;
-            while j < j_last {
-                u = a.poly[j as usize] as uint64_t;
-                v = a.poly[j.wrapping_add(t) as usize] as uint64_t;
+        let mut j_first = 0usize;
+        let h = m >> 1 as ::core::ffi::c_int;
+        for i in 0..h {
+            let j_last = j_first.wrapping_add(t);
+            for j in j_first..j_last {
+                let u = a.poly[j as usize] as uint64_t;
+                let v = a.poly[j.wrapping_add(t) as usize] as uint64_t;
                 a.poly[j as usize] = con_sub(u.wrapping_add(v), LANES_QHAT)
                     as int64_t;
                 a.poly[j.wrapping_add(t) as usize] = lanes_modqhat_plantard_const(
                     con_add(u.wrapping_sub(v), LANES_QHAT),
                     ZETA_RQHAT_INV[h.wrapping_add(i) as usize],
                 ) as int64_t;
-                j = j.wrapping_add(1);
             }
             j_first = j_first.wrapping_add(t << 1 as ::core::ffi::c_int);
-            i = i.wrapping_add(1);
         }
         t <<= 1 as ::core::ffi::c_int;
         m >>= 1 as ::core::ffi::c_int;
     }
-    j = 0 as size_t;
-    while j < (128 as ::core::ffi::c_int >> 1 as ::core::ffi::c_int) as size_t {
-        u = a.poly[j as usize] as uint64_t;
-        v = a
+    for j in 0usize..64 {
+        let u = a.poly[j as usize] as uint64_t;
+        let v = a
             .poly[j
             .wrapping_add(
                 (128 as ::core::ffi::c_int >> 1 as ::core::ffi::c_int) as size_t,
@@ -251,7 +225,6 @@ pub fn lanes_rqhat_intt(a: &mut LANES_Rqhat) {
             con_add(u.wrapping_sub(v), LANES_QHAT),
             ZETA_RQHAT_INV[1 as ::core::ffi::c_int as usize],
         ) as int64_t;
-        j = j.wrapping_add(1);
     }
 }
 #[inline]
@@ -852,36 +825,26 @@ pub fn lanes_r_pspm(
         0,
         0,
     ];
-    let mut i: size_t = 0;
-    let mut j: size_t = 0;
-    i = 0 as size_t;
-    while i < 128 as size_t {
+    for i in 0usize..128 {
         if c.poly[i as usize] as ::core::ffi::c_int == 1 as ::core::ffi::c_int {
-            j = 0 as size_t;
-            while j < 128 as size_t {
+            for j in 0usize..128 {
                 w[i.wrapping_add(j) as usize] = (w[i.wrapping_add(j) as usize]
                     as ::core::ffi::c_int + a.poly[j as usize] as ::core::ffi::c_int)
                     as int16_t;
-                j = j.wrapping_add(1);
             }
         }
         if c.poly[i as usize] as ::core::ffi::c_int == -(1 as ::core::ffi::c_int) {
-            j = 0 as size_t;
-            while j < 128 as size_t {
+            for j in 0usize..128 {
                 w[i.wrapping_add(j) as usize] = (w[i.wrapping_add(j) as usize]
                     as ::core::ffi::c_int - a.poly[j as usize] as ::core::ffi::c_int)
                     as int16_t;
-                j = j.wrapping_add(1);
             }
         }
-        i = i.wrapping_add(1);
     }
-    i = 0 as size_t;
-    while i < 128 as size_t {
+    for i in 0usize..128 {
         u.poly[i as usize] = (w[i as usize] as ::core::ffi::c_int
             - w[i.wrapping_add(128 as size_t) as usize] as ::core::ffi::c_int)
             as int16_t;
-        i = i.wrapping_add(1);
     }
 }
 pub fn lanes_r_add_assign(a: &mut LANES_Rqhat_16, b: &LANES_Rqhat_16) {
