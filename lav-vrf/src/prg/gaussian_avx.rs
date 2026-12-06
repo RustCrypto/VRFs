@@ -1,4 +1,4 @@
-use crate::prg::aes256ctr::Aes256Ctr as aes256ctr_ctx;
+use crate::prg::aes256ctr::Aes256Ctr;
 
 #[cfg(target_arch = "x86")]
 pub use ::core::arch::x86::{
@@ -32,38 +32,14 @@ pub type uint32_t = u32;
 pub type int64_t = i64;
 pub type uint64_t = u64;
 #[inline]
-unsafe fn con_sub(x: uint64_t, q: uint64_t) -> uint64_t {
+fn con_sub(x: uint64_t, q: uint64_t) -> uint64_t {
     return x
         .wrapping_sub(
             (1 as uint64_t ^ x.wrapping_sub(q) >> 63 as ::core::ffi::c_int)
                 .wrapping_neg() & q,
         );
 }
-#[inline]
-unsafe fn ct_lt(x: uint64_t, y: uint64_t) -> uint64_t {
-    return x.wrapping_sub(y);
-}
-#[inline]
-unsafe fn load_40(mut x: *const ::core::ffi::c_uchar) -> uint64_t {
-    return *x as uint64_t
-        | (*x.offset(1 as ::core::ffi::c_int as isize) as uint64_t)
-            << 8 as ::core::ffi::c_int
-        | (*x.offset(2 as ::core::ffi::c_int as isize) as uint64_t)
-            << 16 as ::core::ffi::c_int
-        | (*x.offset(3 as ::core::ffi::c_int as isize) as uint64_t)
-            << 24 as ::core::ffi::c_int
-        | (*x.offset(4 as ::core::ffi::c_int as isize) as uint64_t)
-            << 32 as ::core::ffi::c_int;
-}
-#[inline]
-unsafe fn load_24(mut x: *const ::core::ffi::c_uchar) -> uint32_t {
-    return *x as uint32_t
-        | (*x.offset(1 as ::core::ffi::c_int as isize) as uint32_t)
-            << 8 as ::core::ffi::c_int
-        | (*x.offset(2 as ::core::ffi::c_int as isize) as uint32_t)
-            << 16 as ::core::ffi::c_int;
-}
-static mut V_CDT: [[__m256i; 2]; 9] = unsafe { [
+static V_CDT: [[__m256i; 2]; 9] = unsafe { [
     [
         ::core::mem::transmute([
             2200310400551559144_i64,
@@ -191,7 +167,7 @@ static mut V_CDT: [[__m256i; 2]; 9] = unsafe { [
         ]),
     ],
 ] };
-static mut V_CDT_LOW_MASK: __m256i = unsafe {
+static V_CDT_LOW_MASK: __m256i = unsafe {
     ::core::mem::transmute([
         0x7fffffffffffffff_i64,
         0x7fffffffffffffff_i64,
@@ -199,7 +175,7 @@ static mut V_CDT_LOW_MASK: __m256i = unsafe {
         0x7fffffffffffffff_i64,
     ])
 };
-static mut V_K_S1: __m256i = unsafe {
+static V_K_S1: __m256i = unsafe {
     ::core::mem::transmute([
         7 as ::core::ffi::c_int as ::core::ffi::c_longlong,
         7 as ::core::ffi::c_int as ::core::ffi::c_longlong,
@@ -207,7 +183,7 @@ static mut V_K_S1: __m256i = unsafe {
         7 as ::core::ffi::c_int as ::core::ffi::c_longlong,
     ])
 };
-static mut V_K_S2: __m256i = unsafe {
+static V_K_S2: __m256i = unsafe {
     ::core::mem::transmute([
         308 as ::core::ffi::c_int as ::core::ffi::c_longlong,
         308 as ::core::ffi::c_int as ::core::ffi::c_longlong,
@@ -215,7 +191,7 @@ static mut V_K_S2: __m256i = unsafe {
         308 as ::core::ffi::c_int as ::core::ffi::c_longlong,
     ])
 };
-static mut V_K_PHIETA_M: __m256i = unsafe {
+static V_K_PHIETA_M: __m256i = unsafe {
     ::core::mem::transmute([
         1227652 as ::core::ffi::c_longlong,
         1227652 as ::core::ffi::c_longlong,
@@ -223,7 +199,7 @@ static mut V_K_PHIETA_M: __m256i = unsafe {
         1227652 as ::core::ffi::c_longlong,
     ])
 };
-static mut V_K_PHIETA: __m256i = unsafe {
+static V_K_PHIETA: __m256i = unsafe {
     ::core::mem::transmute([
         258812 as ::core::ffi::c_longlong,
         258812 as ::core::ffi::c_longlong,
@@ -231,7 +207,7 @@ static mut V_K_PHIETA: __m256i = unsafe {
         258812 as ::core::ffi::c_longlong,
     ])
 };
-static mut EXP_COFF: [__m256i; 10] = unsafe {
+static EXP_COFF: [__m256i; 10] = unsafe {
     [
         ::core::mem::transmute([
             0x3e833b70ffa2c5d4_i64,
@@ -295,7 +271,7 @@ static mut EXP_COFF: [__m256i; 10] = unsafe {
         ]),
     ]
 };
-static mut V_INT64_DOUBLE: __m256d = unsafe {
+static V_INT64_DOUBLE: __m256d = unsafe {
     ::core::mem::transmute([
         0x10000000000000_i64 as ::core::ffi::c_double,
         0x10000000000000_i64 as ::core::ffi::c_double,
@@ -303,7 +279,7 @@ static mut V_INT64_DOUBLE: __m256d = unsafe {
         0x10000000000000_i64 as ::core::ffi::c_double,
     ])
 };
-static mut V_DOUBLE_INT64: __m256d = unsafe {
+static V_DOUBLE_INT64: __m256d = unsafe {
     ::core::mem::transmute([
         0x18000000000000_i64 as ::core::ffi::c_double,
         0x18000000000000_i64 as ::core::ffi::c_double,
@@ -311,7 +287,7 @@ static mut V_DOUBLE_INT64: __m256d = unsafe {
         0x18000000000000_i64 as ::core::ffi::c_double,
     ])
 };
-static mut V_EXP_MANTISSA_MASK: __m256i = unsafe {
+static V_EXP_MANTISSA_MASK: __m256i = unsafe {
     ::core::mem::transmute([
         ((1 as ::core::ffi::c_longlong) << 52 as ::core::ffi::c_int)
             - 1 as ::core::ffi::c_longlong,
@@ -323,7 +299,7 @@ static mut V_EXP_MANTISSA_MASK: __m256i = unsafe {
             - 1 as ::core::ffi::c_longlong,
     ])
 };
-static mut V_RES_MANTISSA: __m256i = unsafe {
+static V_RES_MANTISSA: __m256i = unsafe {
     ::core::mem::transmute([
         (1 as ::core::ffi::c_longlong) << 52 as ::core::ffi::c_int,
         (1 as ::core::ffi::c_longlong) << 52 as ::core::ffi::c_int,
@@ -331,7 +307,7 @@ static mut V_RES_MANTISSA: __m256i = unsafe {
         (1 as ::core::ffi::c_longlong) << 52 as ::core::ffi::c_int,
     ])
 };
-static mut V_RES_EXPONENT: __m256i = unsafe {
+static V_RES_EXPONENT: __m256i = unsafe {
     ::core::mem::transmute([
         (8 as ::core::ffi::c_int * 9 as ::core::ffi::c_int
             - (52 as ::core::ffi::c_int + 1 as ::core::ffi::c_int)
@@ -351,7 +327,7 @@ static mut V_RES_EXPONENT: __m256i = unsafe {
             as ::core::ffi::c_longlong,
     ])
 };
-static mut V_R_MANTISSA_MASK: __m256i = unsafe {
+static V_R_MANTISSA_MASK: __m256i = unsafe {
     ::core::mem::transmute([
         ((1 as ::core::ffi::c_longlong)
             << 52 as ::core::ffi::c_int + 1 as ::core::ffi::c_int)
@@ -367,7 +343,7 @@ static mut V_R_MANTISSA_MASK: __m256i = unsafe {
             - 1 as ::core::ffi::c_longlong,
     ])
 };
-static mut V_1: __m256i = unsafe {
+static V_1: __m256i = unsafe {
     ::core::mem::transmute([
         1 as ::core::ffi::c_int as ::core::ffi::c_longlong,
         1 as ::core::ffi::c_int as ::core::ffi::c_longlong,
@@ -375,7 +351,7 @@ static mut V_1: __m256i = unsafe {
         1 as ::core::ffi::c_int as ::core::ffi::c_longlong,
     ])
 };
-static mut V_DOUBLE_ONE: __m256i = unsafe {
+static V_DOUBLE_ONE: __m256i = unsafe {
     ::core::mem::transmute([
         (1023 as ::core::ffi::c_longlong) << 52 as ::core::ffi::c_int,
         (1023 as ::core::ffi::c_longlong) << 52 as ::core::ffi::c_int,
@@ -383,7 +359,7 @@ static mut V_DOUBLE_ONE: __m256i = unsafe {
         (1023 as ::core::ffi::c_longlong) << 52 as ::core::ffi::c_int,
     ])
 };
-static mut V_K_S1_2_INV: __m256d = unsafe {
+static V_K_S1_2_INV: __m256d = unsafe {
     ::core::mem::transmute([
         -1.0f64
             / (7 as ::core::ffi::c_int * 7 as ::core::ffi::c_int)
@@ -399,7 +375,7 @@ static mut V_K_S1_2_INV: __m256d = unsafe {
                 as ::core::ffi::c_double,
     ])
 };
-static mut V_K_S2_2_INV: __m256d = unsafe {
+static V_K_S2_2_INV: __m256d = unsafe {
     ::core::mem::transmute([
         -1.0f64
             / (308 as ::core::ffi::c_int * 308 as ::core::ffi::c_int)
@@ -415,7 +391,7 @@ static mut V_K_S2_2_INV: __m256d = unsafe {
                 as ::core::ffi::c_double,
     ])
 };
-static mut V_K_PHIETA_M_2_INV: __m256d = unsafe {
+static V_K_PHIETA_M_2_INV: __m256d = unsafe {
     ::core::mem::transmute([
         -1.0f64
             / (1227652 as ::core::ffi::c_longlong * 1227652 as ::core::ffi::c_longlong)
@@ -431,7 +407,7 @@ static mut V_K_PHIETA_M_2_INV: __m256d = unsafe {
                 as ::core::ffi::c_double,
     ])
 };
-static mut V_K_PHIETA_2_INV: __m256d = unsafe {
+static V_K_PHIETA_2_INV: __m256d = unsafe {
     ::core::mem::transmute([
         -1.0f64
             / (258812 as ::core::ffi::c_longlong * 258812 as ::core::ffi::c_longlong)
@@ -447,7 +423,7 @@ static mut V_K_PHIETA_2_INV: __m256d = unsafe {
                 as ::core::ffi::c_double,
     ])
 };
-static mut REJ_V_K_PHIETA_M_2_INV: __m128d = unsafe {
+static REJ_V_K_PHIETA_M_2_INV: __m128d = unsafe {
     ::core::mem::transmute([
         -(-1.0f64
             / (1227652 as ::core::ffi::c_longlong * 1227652 as ::core::ffi::c_longlong)
@@ -455,7 +431,7 @@ static mut REJ_V_K_PHIETA_M_2_INV: __m128d = unsafe {
         0 as ::core::ffi::c_int as ::core::ffi::c_double,
     ])
 };
-static mut REJ_V_K_PHIETA_2_INV: __m128d = unsafe {
+static REJ_V_K_PHIETA_2_INV: __m128d = unsafe {
     ::core::mem::transmute([
         -(-1.0f64
             / (258812 as ::core::ffi::c_longlong * 258812 as ::core::ffi::c_longlong)
@@ -463,7 +439,7 @@ static mut REJ_V_K_PHIETA_2_INV: __m128d = unsafe {
         0 as ::core::ffi::c_int as ::core::ffi::c_double,
     ])
 };
-static mut REJ_V_MU: __m128d = unsafe {
+static REJ_V_MU: __m128d = unsafe {
     ::core::mem::transmute([
         (12.0f64 / 12 as ::core::ffi::c_int as ::core::ffi::c_double
             + 1.0f64
@@ -475,19 +451,18 @@ static mut REJ_V_MU: __m128d = unsafe {
 };
 #[inline]
 #[target_feature(enable = "avx2,fma")]
-unsafe fn cdt_sampler(mut r: *mut ::core::ffi::c_uchar) -> __m256i {
+unsafe fn cdt_sampler(r: &[u8; 64]) -> __m256i {
     let mut x: __m256i = _mm256_setzero_si256();
-    let mut r1: __m256i = _mm256_setzero_si256();
-    let mut r2: __m256i = _mm256_setzero_si256();
     let mut r1_lt_cdt0: __m256i = _mm256_setzero_si256();
     let mut r2_lt_cdt1: __m256i = _mm256_setzero_si256();
     let mut r2_eq_cdt1: __m256i = _mm256_setzero_si256();
     let mut b: __m256i = _mm256_setzero_si256();
     let mut i: uint32_t = 0;
-    r1 = _mm256_loadu_si256(r as *mut __m256i);
-    r2 = _mm256_loadu_si256(r.offset(32 as ::core::ffi::c_int as isize) as *mut __m256i);
-    r1 = _mm256_and_si256(r1, V_CDT_LOW_MASK);
-    r2 = _mm256_and_si256(r2, V_CDT_LOW_MASK);
+    // SAFETY: each half of the 64-byte input holds one unaligned SIMD load.
+    let r1 = unsafe { _mm256_loadu_si256(r.as_ptr().cast()) };
+    let r2 = unsafe { _mm256_loadu_si256(r[32..].as_ptr().cast()) };
+    let r1 = _mm256_and_si256(r1, V_CDT_LOW_MASK);
+    let r2 = _mm256_and_si256(r2, V_CDT_LOW_MASK);
     i = 0 as uint32_t;
     while i < 9 as uint32_t {
         r1_lt_cdt0 = _mm256_sub_epi64(
@@ -513,11 +488,10 @@ unsafe fn cdt_sampler(mut r: *mut ::core::ffi::c_uchar) -> __m256i {
 #[inline]
 #[target_feature(enable = "avx2,fma")]
 unsafe fn bernoulli_sampler(
-    mut b: *mut uint64_t,
     mut x: __m256i,
-    mut r: *mut ::core::ffi::c_uchar,
+    r: &[u8; 36],
     v_k_2_inv: __m256d,
-) {
+) -> __m256i {
     let mut vx: __m256d = _mm256_setzero_pd();
     let mut vx_1: __m256d = _mm256_setzero_pd();
     let mut vx_2: __m256d = _mm256_setzero_pd();
@@ -595,17 +569,18 @@ unsafe fn bernoulli_sampler(
     vres_exponent = _mm256_srli_epi64(vres, 52 as ::core::ffi::c_int);
     vres_exponent = _mm256_add_epi64(vres_exponent, V_RES_EXPONENT);
     vres_exponent = _mm256_sllv_epi64(V_1, vres_exponent);
-    vr_mantissa = _mm256_loadu_si256(r as *mut __m256i);
+    // SAFETY: the first 32 of the 36 input bytes hold the four mantissas.
+    vr_mantissa = unsafe { _mm256_loadu_si256(r.as_ptr().cast()) };
     vr_exponent = _mm256_srli_epi64(
         vr_mantissa,
         52 as ::core::ffi::c_int + 1 as ::core::ffi::c_int,
     );
     vr_mantissa = _mm256_and_si256(vr_mantissa, V_R_MANTISSA_MASK);
     vr_exponent2 = _mm256_set_epi64x(
-        *r.offset(35 as ::core::ffi::c_int as isize) as ::core::ffi::c_longlong,
-        *r.offset(34 as ::core::ffi::c_int as isize) as ::core::ffi::c_longlong,
-        *r.offset(33 as ::core::ffi::c_int as isize) as ::core::ffi::c_longlong,
-        *r.offset(32 as ::core::ffi::c_int as isize) as ::core::ffi::c_longlong,
+        r[35] as ::core::ffi::c_longlong,
+        r[34] as ::core::ffi::c_longlong,
+        r[33] as ::core::ffi::c_longlong,
+        r[32] as ::core::ffi::c_longlong,
     );
     vr_exponent2 = _mm256_slli_epi64(
         vr_exponent2,
@@ -617,577 +592,148 @@ unsafe fn bernoulli_sampler(
     vr_lt_vres_exponent = _mm256_sub_epi64(vr_exponent, vres_exponent);
     k = _mm256_and_si256(vr_lt_vres_mantissa, vr_lt_vres_exponent);
     k = _mm256_or_si256(k, vres_eq_1);
-    _mm256_storeu_si256(b as *mut __m256i, k);
-}
-static mut uniform_sampler_s1_check: uint8_t = 252 as uint8_t;
-#[inline]
-unsafe fn mod7(a: uint16_t) -> uint16_t {
-    let mut c: uint16_t = (a as ::core::ffi::c_int * 9363 as ::core::ffi::c_int)
-        as uint16_t;
-    return (((c as ::core::ffi::c_int >> 8 as ::core::ffi::c_int)
-        + 1 as ::core::ffi::c_int) * 7 as ::core::ffi::c_int >> 8 as ::core::ffi::c_int)
-        as uint16_t;
+    k
 }
 #[inline]
-unsafe fn uniform_sampler_s1(
-    mut r: *mut ::core::ffi::c_uchar,
-    mut y1: *mut __m256i,
-    mut y2: *mut __m256i,
-) {
-    let mut sample: [uint64_t; 8] = [0; 8];
-    let mut i: uint32_t = 0 as uint32_t;
-    let mut j: uint32_t = 0 as uint32_t;
-    let mut x: uint64_t = 0;
-    while j < 8 as uint32_t {
+fn mod7(a: u64) -> u64 {
+    let c = (a as u16).wrapping_mul(9363);
+    u64::from((((c >> 8) + 1) * 7) >> 8)
+}
+
+#[inline]
+fn barrett(x: u64, b: u64, shift: usize, q: u64) -> u64 {
+    con_sub(x.wrapping_sub((x.wrapping_mul(b) >> shift).wrapping_mul(q)), q)
+}
+
+fn uniform_samples_and_signs<const WIDTH: usize>(
+    bytes: &[u8],
+    uniform_words: usize,
+    limit: u64,
+    reduce: impl Fn(u64) -> u64,
+) -> Option<([u64; 8], u8)> {
+    let (draws, tail) = bytes.split_at(uniform_words * WIDTH);
+    let mut draws = draws.chunks_exact(WIDTH);
+    let mut samples = [0; 8];
+    for sample in &mut samples {
         loop {
-            let fresh1 = i;
-            i = i.wrapping_add(1);
-            x = *r.offset(fresh1 as isize) as uint64_t;
-            if !(1 as uint64_t
-                ^ ct_lt(x, uniform_sampler_s1_check as uint64_t)
-                    >> 63 as ::core::ffi::c_int != 0)
-            {
+            let mut word = [0; 8];
+            word[..WIDTH].copy_from_slice(draws.next()?);
+            let x = u64::from_le_bytes(word);
+            if x < limit {
+                *sample = reduce(x);
                 break;
             }
         }
-        let fresh2 = j;
-        j = j.wrapping_add(1);
-        sample[fresh2 as usize] = mod7(x as uint16_t) as uint64_t;
     }
-    *y1 = _mm256_loadu_si256(&raw mut sample as *mut uint64_t as *mut __m256i);
-    *y2 = _mm256_loadu_si256(
-        (&raw mut sample as *mut uint64_t).offset(4 as ::core::ffi::c_int as isize)
-            as *mut __m256i,
+    Some((samples, tail[0]))
+}
+
+#[target_feature(enable = "avx2,fma")]
+unsafe fn gaussian_sampler<const BYTES: usize, const WIDTH: usize, T>(
+    out: &mut [T],
+    ctx: &mut Aes256Ctr,
+    k: __m256i,
+    k_2_inv: __m256d,
+    uniform_words: usize,
+    limit: u64,
+    reduce: impl Fn(u64) -> u64,
+    cast: impl Fn(u64) -> T,
+) {
+    let mut random = [0; BYTES];
+    let mut written = 0;
+    while written < out.len() {
+        ctx.fill(&mut random);
+        // Two 100-byte CDT/Bernoulli inputs, then uniform draws, then a sign byte.
+        let (halves, tail) = random.split_at(200);
+        let Some((uniform, mut signs)) =
+            uniform_samples_and_signs::<WIDTH>(tail, uniform_words, limit, &reduce)
+        else {
+            // Too few accepted words. Discard the batch before consuming its sign bits.
+            continue;
+        };
+        for (bytes, words) in halves.chunks_exact(100).zip(uniform.chunks_exact(4)) {
+            let (cdt, bernoulli) = bytes.split_at(64);
+            let x = _mm256_mul_epu32(cdt_sampler(cdt.try_into().unwrap()), k);
+            // SAFETY: each chunk contains exactly four u64 lanes.
+            let y = unsafe { _mm256_loadu_si256(words.as_ptr().cast()) };
+            let z = _mm256_add_epi64(x, y);
+            let b_in = _mm256_mul_epu32(_mm256_add_epi64(z, x), y);
+            let b = bernoulli_sampler(b_in, bernoulli.try_into().unwrap(), k_2_inv);
+            let mut values = [0u64; 4];
+            let mut masks = [0u64; 4];
+            // SAFETY: each output array holds exactly one 32-byte unaligned store.
+            unsafe {
+                _mm256_storeu_si256(values.as_mut_ptr().cast(), z);
+                _mm256_storeu_si256(masks.as_mut_ptr().cast(), b);
+            }
+            for (z, mask) in values.into_iter().zip(masks) {
+                let sign = u64::from(signs & 1);
+                signs >>= 1;
+                // Accept zero for only one of its two possible signs.
+                if (mask >> 63 != 0) & ((z | sign) != 0) {
+                    let sign_mask = sign.wrapping_neg();
+                    out[written] = cast((z ^ sign_mask).wrapping_sub(sign_mask));
+                    written += 1;
+                    if written == out.len() {
+                        return;
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// # Safety
+///
+/// The CPU must support AVX2 and FMA.
+#[target_feature(enable = "avx2,fma")]
+pub unsafe fn gaussian_sampler_s1(out: &mut [i16], ctx: &mut Aes256Ctr) {
+    gaussian_sampler::<256, 1, _>(
+        out, ctx, V_K_S1, V_K_S1_2_INV, 34, 252,
+        mod7, |x| x as i16,
     );
 }
-#[inline]
-unsafe fn barrett(
-    x: uint64_t,
-    b: uint64_t,
-    shift: size_t,
-    q: uint64_t,
-) -> uint64_t {
-    return con_sub(x.wrapping_sub((x.wrapping_mul(b) >> shift).wrapping_mul(q)), q);
-}
-static mut uniform_sampler_s2_check: uint32_t = 16777068 as uint32_t;
-#[inline]
-unsafe fn mod308(x: uint32_t) -> uint16_t {
-    return barrett(x as uint64_t, 54471 as uint64_t, 24 as size_t, 308 as uint64_t)
-        as uint16_t;
-}
-#[inline]
-unsafe fn uniform_sampler_s2(
-    mut r: *mut ::core::ffi::c_uchar,
-    mut y1: *mut __m256i,
-    mut y2: *mut __m256i,
-) {
-    let mut sample: [uint64_t; 8] = [0; 8];
-    let mut i: uint32_t = 0 as uint32_t;
-    let mut j: uint32_t = 0 as uint32_t;
-    let mut x: uint64_t = 0;
-    while j < 8 as uint32_t {
-        loop {
-            x = load_24(r) as uint64_t;
-            r = r.offset(3 as ::core::ffi::c_int as isize);
-            if !(1 as uint64_t
-                ^ ct_lt(x, uniform_sampler_s2_check as uint64_t)
-                    >> 63 as ::core::ffi::c_int != 0)
-            {
-                break;
-            }
-        }
-        let fresh4 = j;
-        j = j.wrapping_add(1);
-        sample[fresh4 as usize] = mod308(x as uint32_t) as uint64_t;
-    }
-    *y1 = _mm256_loadu_si256(&raw mut sample as *mut uint64_t as *mut __m256i);
-    *y2 = _mm256_loadu_si256(
-        (&raw mut sample as *mut uint64_t).offset(4 as ::core::ffi::c_int as isize)
-            as *mut __m256i,
+
+/// # Safety
+///
+/// The CPU must support AVX2 and FMA.
+#[target_feature(enable = "avx2,fma")]
+pub unsafe fn gaussian_sampler_s2(out: &mut [i16], ctx: &mut Aes256Ctr) {
+    gaussian_sampler::<256, 3, _>(
+        out, ctx, V_K_S2, V_K_S2_2_INV, 17, 16_777_068,
+        |x| barrett(x, 54471, 24, 308), |x| x as i16,
     );
 }
-static mut uniform_sampler_phieta_m_check: uint64_t = 1099510911892 as uint64_t;
-#[inline]
-unsafe fn mod1227652(x: uint64_t) -> uint32_t {
-    return barrett(x, 895621 as uint64_t, 40 as size_t, 1227652 as uint64_t) as uint32_t;
-}
-#[inline]
-unsafe fn uniform_sampler_phieta_m(
-    mut r: *mut ::core::ffi::c_uchar,
-    mut y1: *mut __m256i,
-    mut y2: *mut __m256i,
-) {
-    let mut sample: [uint64_t; 8] = [0; 8];
-    let mut i: uint32_t = 0 as uint32_t;
-    let mut j: uint32_t = 0 as uint32_t;
-    let mut x: uint64_t = 0;
-    while j < 8 as uint32_t {
-        loop {
-            x = load_40(r);
-            r = r.offset(5 as ::core::ffi::c_int as isize);
-            if !(1 as uint64_t
-                ^ ct_lt(x, uniform_sampler_phieta_m_check) >> 63 as ::core::ffi::c_int
-                != 0)
-            {
-                break;
-            }
-        }
-        let fresh6 = j;
-        j = j.wrapping_add(1);
-        sample[fresh6 as usize] = mod1227652(x) as uint64_t;
-    }
-    *y1 = _mm256_loadu_si256(&raw mut sample as *mut uint64_t as *mut __m256i);
-    *y2 = _mm256_loadu_si256(
-        (&raw mut sample as *mut uint64_t).offset(4 as ::core::ffi::c_int as isize)
-            as *mut __m256i,
+
+/// # Safety
+///
+/// The CPU must support AVX2 and FMA.
+#[target_feature(enable = "avx2,fma")]
+pub unsafe fn gaussian_sampler_phieta_m(out: &mut [i64], ctx: &mut Aes256Ctr) {
+    gaussian_sampler::<320, 5, _>(
+        out, ctx, V_K_PHIETA_M, V_K_PHIETA_M_2_INV, 15, 1_099_510_911_892,
+        |x| barrett(x, 895621, 40, 1227652), |x| x as i64,
     );
 }
-static mut uniform_sampler_phieta_check: uint64_t = 1099511537224 as uint64_t;
-#[inline]
-unsafe fn mod258812(x: uint64_t) -> uint32_t {
-    return barrett(x, 4248302 as uint64_t, 40 as size_t, 258812 as uint64_t) as uint32_t;
-}
-#[inline]
-unsafe fn uniform_sampler_phieta(
-    mut r: *mut ::core::ffi::c_uchar,
-    mut y1: *mut __m256i,
-    mut y2: *mut __m256i,
-) {
-    let mut sample: [uint64_t; 8] = [0; 8];
-    let mut i: uint32_t = 0 as uint32_t;
-    let mut j: uint32_t = 0 as uint32_t;
-    let mut x: uint64_t = 0;
-    while j < 8 as uint32_t {
-        loop {
-            x = load_40(r);
-            r = r.offset(5 as ::core::ffi::c_int as isize);
-            if !(1 as uint64_t
-                ^ ct_lt(x, uniform_sampler_phieta_check) >> 63 as ::core::ffi::c_int
-                != 0)
-            {
-                break;
-            }
-        }
-        let fresh8 = j;
-        j = j.wrapping_add(1);
-        sample[fresh8 as usize] = mod258812(x) as uint64_t;
-    }
-    *y1 = _mm256_loadu_si256(&raw mut sample as *mut uint64_t as *mut __m256i);
-    *y2 = _mm256_loadu_si256(
-        (&raw mut sample as *mut uint64_t).offset(4 as ::core::ffi::c_int as isize)
-            as *mut __m256i,
+
+/// # Safety
+///
+/// The CPU must support AVX2 and FMA.
+#[target_feature(enable = "avx2,fma")]
+pub unsafe fn gaussian_sampler_phieta(out: &mut [i64], ctx: &mut Aes256Ctr) {
+    gaussian_sampler::<320, 5, _>(
+        out, ctx, V_K_PHIETA, V_K_PHIETA_2_INV, 15, 1_099_511_537_224,
+        |x| barrett(x, 4248302, 40, 258812), |x| x as i64,
     );
 }
-#[target_feature(enable = "avx2,fma")]
-pub unsafe fn gaussian_sampler_s1(
-    mut sample: *mut int16_t,
-    mut slen: uint32_t,
-    mut ctx: *mut aes256ctr_ctx,
-) {
-    let mut v_x: __m256i = _mm256_setzero_si256();
-    let mut v_y1: __m256i = _mm256_setzero_si256();
-    let mut v_y2: __m256i = _mm256_setzero_si256();
-    let mut v_z: __m256i = _mm256_setzero_si256();
-    let mut v_b_in: __m256i = _mm256_setzero_si256();
-    let mut z: [uint64_t; 8] = [0; 8];
-    let mut b: [uint64_t; 8] = [0; 8];
-    let mut r: [::core::ffi::c_uchar; 256] = [0; 256];
-    let mut r1: *mut ::core::ffi::c_uchar = ::core::ptr::null_mut::<
-        ::core::ffi::c_uchar,
-    >();
-    let mut i: uint32_t = 8 as uint32_t;
-    let mut j: uint32_t = 0 as uint32_t;
-    let mut k: uint64_t = 0;
-    while j < slen {
-        loop {
-            if i == 8 as uint32_t {
-                unsafe { (*ctx).fill(&mut r) };
-                uniform_sampler_s1(
-                    (&raw mut r as *mut ::core::ffi::c_uchar)
-                        .offset(
-                            (2 as ::core::ffi::c_int
-                                * (4 as ::core::ffi::c_int * 16 as ::core::ffi::c_int
-                                    + 4 as ::core::ffi::c_int * 9 as ::core::ffi::c_int))
-                                as isize,
-                        ),
-                    &raw mut v_y1,
-                    &raw mut v_y2,
-                );
-                r1 = &raw mut r as *mut ::core::ffi::c_uchar;
-                v_x = cdt_sampler(r1);
-                v_x = _mm256_mul_epu32(v_x, V_K_S1);
-                v_z = _mm256_add_epi64(v_x, v_y1);
-                _mm256_storeu_si256(&raw mut z as *mut uint64_t as *mut __m256i, v_z);
-                v_b_in = _mm256_add_epi64(v_z, v_x);
-                v_b_in = _mm256_mul_epu32(v_b_in, v_y1);
-                bernoulli_sampler(
-                    &raw mut b as *mut uint64_t,
-                    v_b_in,
-                    r1
-                        .offset(
-                            (4 as ::core::ffi::c_int * 16 as ::core::ffi::c_int) as isize,
-                        ),
-                    V_K_S1_2_INV,
-                );
-                r1 = (&raw mut r as *mut ::core::ffi::c_uchar)
-                    .offset(
-                        (4 as ::core::ffi::c_int * 16 as ::core::ffi::c_int
-                            + 4 as ::core::ffi::c_int * 9 as ::core::ffi::c_int) as isize,
-                    );
-                v_x = cdt_sampler(r1);
-                v_x = _mm256_mul_epu32(v_x, V_K_S1);
-                v_z = _mm256_add_epi64(v_x, v_y2);
-                _mm256_storeu_si256(
-                    (&raw mut z as *mut uint64_t)
-                        .offset(4 as ::core::ffi::c_int as isize) as *mut __m256i,
-                    v_z,
-                );
-                v_b_in = _mm256_add_epi64(v_z, v_x);
-                v_b_in = _mm256_mul_epu32(v_b_in, v_y2);
-                bernoulli_sampler(
-                    (&raw mut b as *mut uint64_t)
-                        .offset(4 as ::core::ffi::c_int as isize),
-                    v_b_in,
-                    r1
-                        .offset(
-                            (4 as ::core::ffi::c_int * 16 as ::core::ffi::c_int) as isize,
-                        ),
-                    V_K_S1_2_INV,
-                );
-                i = 0 as uint32_t;
-            }
-            k = (r[(2 as ::core::ffi::c_int
-                * (4 as ::core::ffi::c_int * 16 as ::core::ffi::c_int
-                    + 4 as ::core::ffi::c_int * 9 as ::core::ffi::c_int)
-                + 34 as ::core::ffi::c_int * 1 as ::core::ffi::c_int) as usize]
-                as ::core::ffi::c_int >> i & 0x1 as ::core::ffi::c_int) as uint64_t;
-            i = i.wrapping_add(1);
-            if !(1 as uint64_t
-                ^ (b[i.wrapping_sub(1 as uint32_t) as usize]
-                    & (z[i.wrapping_sub(1 as uint32_t) as usize]
-                        | z[i.wrapping_sub(1 as uint32_t) as usize].wrapping_neg()
-                        | (k | k.wrapping_neg()))) >> 63 as ::core::ffi::c_int != 0)
-            {
-                break;
-            }
-        }
-        let fresh0 = j;
-        j = j.wrapping_add(1);
-        *sample.offset(fresh0 as isize) = z[i.wrapping_sub(1 as uint32_t) as usize]
-            .wrapping_mul(
-                1 as uint64_t ^ k.wrapping_neg() & 0xfffffffffffffffe as uint64_t,
-            ) as int16_t;
-    }
-}
-#[target_feature(enable = "avx2,fma")]
-pub unsafe fn gaussian_sampler_s2(
-    mut sample: *mut int16_t,
-    mut slen: uint32_t,
-    mut ctx: *mut aes256ctr_ctx,
-) {
-    let mut v_x: __m256i = _mm256_setzero_si256();
-    let mut v_y1: __m256i = _mm256_setzero_si256();
-    let mut v_y2: __m256i = _mm256_setzero_si256();
-    let mut v_z: __m256i = _mm256_setzero_si256();
-    let mut v_b_in: __m256i = _mm256_setzero_si256();
-    let mut z: [uint64_t; 8] = [0; 8];
-    let mut b: [uint64_t; 8] = [0; 8];
-    let mut r: [::core::ffi::c_uchar; 256] = [0; 256];
-    let mut r1: *mut ::core::ffi::c_uchar = ::core::ptr::null_mut::<
-        ::core::ffi::c_uchar,
-    >();
-    let mut i: uint32_t = 8 as uint32_t;
-    let mut j: uint32_t = 0 as uint32_t;
-    let mut k: uint64_t = 0;
-    while j < slen {
-        loop {
-            if i == 8 as uint32_t {
-                unsafe { (*ctx).fill(&mut r) };
-                uniform_sampler_s2(
-                    (&raw mut r as *mut ::core::ffi::c_uchar)
-                        .offset(
-                            (2 as ::core::ffi::c_int
-                                * (4 as ::core::ffi::c_int * 16 as ::core::ffi::c_int
-                                    + 4 as ::core::ffi::c_int * 9 as ::core::ffi::c_int))
-                                as isize,
-                        ),
-                    &raw mut v_y1,
-                    &raw mut v_y2,
-                );
-                r1 = &raw mut r as *mut ::core::ffi::c_uchar;
-                v_x = cdt_sampler(r1);
-                v_x = _mm256_mul_epu32(v_x, V_K_S2);
-                v_z = _mm256_add_epi64(v_x, v_y1);
-                _mm256_storeu_si256(&raw mut z as *mut uint64_t as *mut __m256i, v_z);
-                v_b_in = _mm256_add_epi64(v_z, v_x);
-                v_b_in = _mm256_mul_epu32(v_b_in, v_y1);
-                bernoulli_sampler(
-                    &raw mut b as *mut uint64_t,
-                    v_b_in,
-                    r1
-                        .offset(
-                            (4 as ::core::ffi::c_int * 16 as ::core::ffi::c_int) as isize,
-                        ),
-                    V_K_S2_2_INV,
-                );
-                r1 = (&raw mut r as *mut ::core::ffi::c_uchar)
-                    .offset(
-                        (4 as ::core::ffi::c_int * 16 as ::core::ffi::c_int
-                            + 4 as ::core::ffi::c_int * 9 as ::core::ffi::c_int) as isize,
-                    );
-                v_x = cdt_sampler(r1);
-                v_x = _mm256_mul_epu32(v_x, V_K_S2);
-                v_z = _mm256_add_epi64(v_x, v_y2);
-                _mm256_storeu_si256(
-                    (&raw mut z as *mut uint64_t)
-                        .offset(4 as ::core::ffi::c_int as isize) as *mut __m256i,
-                    v_z,
-                );
-                v_b_in = _mm256_add_epi64(v_z, v_x);
-                v_b_in = _mm256_mul_epu32(v_b_in, v_y2);
-                bernoulli_sampler(
-                    (&raw mut b as *mut uint64_t)
-                        .offset(4 as ::core::ffi::c_int as isize),
-                    v_b_in,
-                    r1
-                        .offset(
-                            (4 as ::core::ffi::c_int * 16 as ::core::ffi::c_int) as isize,
-                        ),
-                    V_K_S2_2_INV,
-                );
-                i = 0 as uint32_t;
-            }
-            k = (r[(2 as ::core::ffi::c_int
-                * (4 as ::core::ffi::c_int * 16 as ::core::ffi::c_int
-                    + 4 as ::core::ffi::c_int * 9 as ::core::ffi::c_int)
-                + 17 as ::core::ffi::c_int * 3 as ::core::ffi::c_int) as usize]
-                as ::core::ffi::c_int >> i & 0x1 as ::core::ffi::c_int) as uint64_t;
-            i = i.wrapping_add(1);
-            if !(1 as uint64_t
-                ^ (b[i.wrapping_sub(1 as uint32_t) as usize]
-                    & (z[i.wrapping_sub(1 as uint32_t) as usize]
-                        | z[i.wrapping_sub(1 as uint32_t) as usize].wrapping_neg()
-                        | (k | k.wrapping_neg()))) >> 63 as ::core::ffi::c_int != 0)
-            {
-                break;
-            }
-        }
-        let fresh3 = j;
-        j = j.wrapping_add(1);
-        *sample.offset(fresh3 as isize) = z[i.wrapping_sub(1 as uint32_t) as usize]
-            .wrapping_mul(
-                1 as uint64_t ^ k.wrapping_neg() & 0xfffffffffffffffe as uint64_t,
-            ) as int16_t;
-    }
-}
-#[target_feature(enable = "avx2,fma")]
-pub unsafe fn gaussian_sampler_phieta_m(
-    mut sample: *mut int64_t,
-    mut slen: uint32_t,
-    mut ctx: *mut aes256ctr_ctx,
-) {
-    let mut v_x: __m256i = _mm256_setzero_si256();
-    let mut v_y1: __m256i = _mm256_setzero_si256();
-    let mut v_y2: __m256i = _mm256_setzero_si256();
-    let mut v_z: __m256i = _mm256_setzero_si256();
-    let mut v_b_in: __m256i = _mm256_setzero_si256();
-    let mut z: [uint64_t; 8] = [0; 8];
-    let mut b: [uint64_t; 8] = [0; 8];
-    let mut r: [::core::ffi::c_uchar; 320] = [0; 320];
-    let mut r1: *mut ::core::ffi::c_uchar = ::core::ptr::null_mut::<
-        ::core::ffi::c_uchar,
-    >();
-    let mut i: uint32_t = 8 as uint32_t;
-    let mut j: uint32_t = 0 as uint32_t;
-    let mut k: uint64_t = 0;
-    while j < slen {
-        loop {
-            if i == 8 as uint32_t {
-                unsafe { (*ctx).fill(&mut r) };
-                uniform_sampler_phieta_m(
-                    (&raw mut r as *mut ::core::ffi::c_uchar)
-                        .offset(
-                            (2 as ::core::ffi::c_int
-                                * (4 as ::core::ffi::c_int * 16 as ::core::ffi::c_int
-                                    + 4 as ::core::ffi::c_int * 9 as ::core::ffi::c_int))
-                                as isize,
-                        ),
-                    &raw mut v_y1,
-                    &raw mut v_y2,
-                );
-                r1 = &raw mut r as *mut ::core::ffi::c_uchar;
-                v_x = cdt_sampler(r1);
-                v_x = _mm256_mul_epu32(v_x, V_K_PHIETA_M);
-                v_z = _mm256_add_epi64(v_x, v_y1);
-                _mm256_storeu_si256(&raw mut z as *mut uint64_t as *mut __m256i, v_z);
-                v_b_in = _mm256_add_epi64(v_z, v_x);
-                v_b_in = _mm256_mul_epu32(v_b_in, v_y1);
-                bernoulli_sampler(
-                    &raw mut b as *mut uint64_t,
-                    v_b_in,
-                    r1
-                        .offset(
-                            (4 as ::core::ffi::c_int * 16 as ::core::ffi::c_int) as isize,
-                        ),
-                    V_K_PHIETA_M_2_INV,
-                );
-                r1 = (&raw mut r as *mut ::core::ffi::c_uchar)
-                    .offset(
-                        (4 as ::core::ffi::c_int * 16 as ::core::ffi::c_int
-                            + 4 as ::core::ffi::c_int * 9 as ::core::ffi::c_int) as isize,
-                    );
-                v_x = cdt_sampler(r1);
-                v_x = _mm256_mul_epu32(v_x, V_K_PHIETA_M);
-                v_z = _mm256_add_epi64(v_x, v_y2);
-                _mm256_storeu_si256(
-                    (&raw mut z as *mut uint64_t)
-                        .offset(4 as ::core::ffi::c_int as isize) as *mut __m256i,
-                    v_z,
-                );
-                v_b_in = _mm256_add_epi64(v_z, v_x);
-                v_b_in = _mm256_mul_epu32(v_b_in, v_y2);
-                bernoulli_sampler(
-                    (&raw mut b as *mut uint64_t)
-                        .offset(4 as ::core::ffi::c_int as isize),
-                    v_b_in,
-                    r1
-                        .offset(
-                            (4 as ::core::ffi::c_int * 16 as ::core::ffi::c_int) as isize,
-                        ),
-                    V_K_PHIETA_M_2_INV,
-                );
-                i = 0 as uint32_t;
-            }
-            k = (r[(2 as ::core::ffi::c_int
-                * (4 as ::core::ffi::c_int * 16 as ::core::ffi::c_int
-                    + 4 as ::core::ffi::c_int * 9 as ::core::ffi::c_int)
-                + 15 as ::core::ffi::c_int * 5 as ::core::ffi::c_int) as usize]
-                as ::core::ffi::c_int >> i & 0x1 as ::core::ffi::c_int) as uint64_t;
-            i = i.wrapping_add(1);
-            if !(1 as uint64_t
-                ^ (b[i.wrapping_sub(1 as uint32_t) as usize]
-                    & (z[i.wrapping_sub(1 as uint32_t) as usize]
-                        | z[i.wrapping_sub(1 as uint32_t) as usize].wrapping_neg()
-                        | (k | k.wrapping_neg()))) >> 63 as ::core::ffi::c_int != 0)
-            {
-                break;
-            }
-        }
-        let fresh5 = j;
-        j = j.wrapping_add(1);
-        *sample.offset(fresh5 as isize) = z[i.wrapping_sub(1 as uint32_t) as usize]
-            .wrapping_mul(
-                1 as uint64_t ^ k.wrapping_neg() & 0xfffffffffffffffe as uint64_t,
-            ) as int64_t;
-    }
-}
-#[target_feature(enable = "avx2,fma")]
-pub unsafe fn gaussian_sampler_phieta(
-    mut sample: *mut int64_t,
-    mut slen: uint32_t,
-    mut ctx: *mut aes256ctr_ctx,
-) {
-    let mut v_x: __m256i = _mm256_setzero_si256();
-    let mut v_y1: __m256i = _mm256_setzero_si256();
-    let mut v_y2: __m256i = _mm256_setzero_si256();
-    let mut v_z: __m256i = _mm256_setzero_si256();
-    let mut v_b_in: __m256i = _mm256_setzero_si256();
-    let mut z: [uint64_t; 8] = [0; 8];
-    let mut b: [uint64_t; 8] = [0; 8];
-    let mut r: [::core::ffi::c_uchar; 320] = [0; 320];
-    let mut r1: *mut ::core::ffi::c_uchar = ::core::ptr::null_mut::<
-        ::core::ffi::c_uchar,
-    >();
-    let mut i: uint32_t = 8 as uint32_t;
-    let mut j: uint32_t = 0 as uint32_t;
-    let mut k: uint64_t = 0;
-    while j < slen {
-        loop {
-            if i == 8 as uint32_t {
-                unsafe { (*ctx).fill(&mut r) };
-                uniform_sampler_phieta(
-                    (&raw mut r as *mut ::core::ffi::c_uchar)
-                        .offset(
-                            (2 as ::core::ffi::c_int
-                                * (4 as ::core::ffi::c_int * 16 as ::core::ffi::c_int
-                                    + 4 as ::core::ffi::c_int * 9 as ::core::ffi::c_int))
-                                as isize,
-                        ),
-                    &raw mut v_y1,
-                    &raw mut v_y2,
-                );
-                r1 = &raw mut r as *mut ::core::ffi::c_uchar;
-                v_x = cdt_sampler(r1);
-                v_x = _mm256_mul_epu32(v_x, V_K_PHIETA);
-                v_z = _mm256_add_epi64(v_x, v_y1);
-                _mm256_storeu_si256(&raw mut z as *mut uint64_t as *mut __m256i, v_z);
-                v_b_in = _mm256_add_epi64(v_z, v_x);
-                v_b_in = _mm256_mul_epu32(v_b_in, v_y1);
-                bernoulli_sampler(
-                    &raw mut b as *mut uint64_t,
-                    v_b_in,
-                    r1
-                        .offset(
-                            (4 as ::core::ffi::c_int * 16 as ::core::ffi::c_int) as isize,
-                        ),
-                    V_K_PHIETA_2_INV,
-                );
-                r1 = (&raw mut r as *mut ::core::ffi::c_uchar)
-                    .offset(
-                        (4 as ::core::ffi::c_int * 16 as ::core::ffi::c_int
-                            + 4 as ::core::ffi::c_int * 9 as ::core::ffi::c_int) as isize,
-                    );
-                v_x = cdt_sampler(r1);
-                v_x = _mm256_mul_epu32(v_x, V_K_PHIETA);
-                v_z = _mm256_add_epi64(v_x, v_y2);
-                _mm256_storeu_si256(
-                    (&raw mut z as *mut uint64_t)
-                        .offset(4 as ::core::ffi::c_int as isize) as *mut __m256i,
-                    v_z,
-                );
-                v_b_in = _mm256_add_epi64(v_z, v_x);
-                v_b_in = _mm256_mul_epu32(v_b_in, v_y2);
-                bernoulli_sampler(
-                    (&raw mut b as *mut uint64_t)
-                        .offset(4 as ::core::ffi::c_int as isize),
-                    v_b_in,
-                    r1
-                        .offset(
-                            (4 as ::core::ffi::c_int * 16 as ::core::ffi::c_int) as isize,
-                        ),
-                    V_K_PHIETA_2_INV,
-                );
-                i = 0 as uint32_t;
-            }
-            k = (r[(2 as ::core::ffi::c_int
-                * (4 as ::core::ffi::c_int * 16 as ::core::ffi::c_int
-                    + 4 as ::core::ffi::c_int * 9 as ::core::ffi::c_int)
-                + 15 as ::core::ffi::c_int * 5 as ::core::ffi::c_int) as usize]
-                as ::core::ffi::c_int >> i & 0x1 as ::core::ffi::c_int) as uint64_t;
-            i = i.wrapping_add(1);
-            if !(1 as uint64_t
-                ^ (b[i.wrapping_sub(1 as uint32_t) as usize]
-                    & (z[i.wrapping_sub(1 as uint32_t) as usize]
-                        | z[i.wrapping_sub(1 as uint32_t) as usize].wrapping_neg()
-                        | (k | k.wrapping_neg()))) >> 63 as ::core::ffi::c_int != 0)
-            {
-                break;
-            }
-        }
-        let fresh7 = j;
-        j = j.wrapping_add(1);
-        *sample.offset(fresh7 as isize) = z[i.wrapping_sub(1 as uint32_t) as usize]
-            .wrapping_mul(
-                1 as uint64_t ^ k.wrapping_neg() & 0xfffffffffffffffe as uint64_t,
-            ) as int64_t;
-    }
-}
+
+#[target_feature(enable = "sse4.1")]
 unsafe fn rej_bernoulli_sampler(
     mut x: int64_t,
-    mut r: *const ::core::ffi::c_uchar,
+    r: &[u8; 8],
     v_k_2_inv: __m128d,
 ) -> uint64_t {
-    static mut EXP_COFF_0: [uint64_t; 10] = [
+    static EXP_COFF_0: [uint64_t; 10] = [
         0x3e833b70ffa2c5d4_u64,
         0x3eb4a480fda7e6e1_u64,
         0x3ef01b254493363f_u64,
@@ -1309,7 +855,8 @@ unsafe fn rej_bernoulli_sampler(
         ),
     );
     vres = _mm_add_epi64(vt, _mm_castpd_si128(vsum));
-    _mm_storel_epi64(&raw mut res as *mut __m128i, vres);
+    // SAFETY: this intrinsic writes only the low eight bytes to the u64.
+    unsafe { _mm_storel_epi64(core::ptr::from_mut(&mut res).cast(), vres) };
     res_mantissa = res
         & (((1 as ::core::ffi::c_longlong) << 52 as ::core::ffi::c_int)
             - 1 as ::core::ffi::c_longlong) as uint64_t
@@ -1318,7 +865,7 @@ unsafe fn rej_bernoulli_sampler(
         - (52 as ::core::ffi::c_int + 1 as ::core::ffi::c_int)
         - 1023 as ::core::ffi::c_int + 1 as ::core::ffi::c_int) as uint64_t)
         .wrapping_add(res >> 52 as ::core::ffi::c_int);
-    r1 = (r as *const uint64_t).read_unaligned();
+    r1 = u64::from_le_bytes(*r);
     r_mantissa = r1
         & (((1 as ::core::ffi::c_longlong)
             << 52 as ::core::ffi::c_int + 1 as ::core::ffi::c_int)
@@ -1337,24 +884,52 @@ unsafe fn rej_bernoulli_sampler(
                         ((1 as ::core::ffi::c_longlong) << res_exponent) as uint64_t,
                     ));
 }
-unsafe fn rej(
-    x: int64_t,
-    v_k_2_inv: __m128d,
-    mut ctx: *mut aes256ctr_ctx,
-) -> uint64_t {
-    let mut r: [::core::ffi::c_uchar; 64] = [0; 64];
-    unsafe { (*ctx).fill(&mut r) };
-    return rej_bernoulli_sampler(x, &raw mut r as *mut ::core::ffi::c_uchar, v_k_2_inv);
+#[target_feature(enable = "sse4.1")]
+unsafe fn rej(x: i64, v_k_2_inv: __m128d, ctx: &mut Aes256Ctr) -> u64 {
+    let mut r = [0; 64];
+    ctx.fill(&mut r);
+    rej_bernoulli_sampler(x, r.first_chunk().unwrap(), v_k_2_inv)
 }
-pub unsafe fn rej_phieta_m(
-    x: int64_t,
-    mut ctx: *mut aes256ctr_ctx,
-) -> uint64_t {
-    return rej(x, REJ_V_K_PHIETA_M_2_INV, ctx);
+
+/// # Safety
+///
+/// The CPU must support SSE4.1.
+#[target_feature(enable = "sse4.1")]
+pub unsafe fn rej_phieta_m(x: i64, ctx: &mut Aes256Ctr) -> u64 {
+    rej(x, REJ_V_K_PHIETA_M_2_INV, ctx)
 }
-pub unsafe fn rej_phieta(
-    x: int64_t,
-    mut ctx: *mut aes256ctr_ctx,
-) -> uint64_t {
-    return rej(x, REJ_V_K_PHIETA_2_INV, ctx);
+
+/// # Safety
+///
+/// The CPU must support SSE4.1.
+#[target_feature(enable = "sse4.1")]
+pub unsafe fn rej_phieta(x: i64, ctx: &mut Aes256Ctr) -> u64 {
+    rej(x, REJ_V_K_PHIETA_2_INV, ctx)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::uniform_samples_and_signs;
+
+    #[test]
+    fn s2_uniform_draws_stop_at_the_sign_byte() {
+        const WORDS: usize = 17;
+        const LIMIT: u64 = 16_777_068;
+        // The S2 tail has seventeen 24-bit draws, one sign byte, and four padding bytes.
+        let mut tail = [0; 56];
+        tail[..3 * WORDS].fill(0xff);
+        tail[3 * WORDS] = 0xa5;
+        let expected = core::array::from_fn(|i| 0x01_0200 + i as u64);
+        for (draw, x) in tail.chunks_exact_mut(3).take(7).zip(expected) {
+            draw.copy_from_slice(&x.to_le_bytes()[..3]);
+        }
+        assert_eq!(uniform_samples_and_signs::<3>(&tail, WORDS, LIMIT, |x| x), None);
+
+        // The final complete draw supplies the eighth value and leaves the sign byte intact.
+        tail[3 * (WORDS - 1)..3 * WORDS].copy_from_slice(&expected[7].to_le_bytes()[..3]);
+        assert_eq!(
+            uniform_samples_and_signs::<3>(&tail, WORDS, LIMIT, |x| x),
+            Some((expected, 0xa5))
+        );
+    }
 }
