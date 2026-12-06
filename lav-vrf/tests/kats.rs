@@ -166,22 +166,33 @@ fn aes256ctr_reference_stream() {
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 #[test]
 fn evaluate() {
-    use lav_vrf::lav::lav::lav_eval;
+    use lav_vrf::{UnsupportedCpu, lav::lav::lav_eval};
 
-    assert!(
-        is_x86_feature_detected!("avx2") && is_x86_feature_detected!("fma"),
-        "LaV evaluation requires AVX2 and FMA"
-    );
+    let supported = is_x86_feature_detected!("avx2")
+        && is_x86_feature_detected!("fma")
+        && is_x86_feature_detected!("sse4.1");
     let mut out = LAV_VRF::default();
+    out.v.poly.fill(-1);
+    out.sigma.pi.lanes_proof.gamma.push(-1);
     for kat in vectors(Mode::Compare) {
         let pp = kat.parameters();
         let msg = kat.bytes("msg");
         let (pk, sk) = kat.keypair(&pp);
-
-        unsafe {
-            lav_eval(&mut out, &pp, &pk, &sk, &msg, &mut kat.rng("eval_seed"));
+        let mut rng = kat.rng("eval_seed");
+        let result = lav_eval(&mut out, &pp, &pk, &sk, &msg, &mut rng);
+        if supported {
+            result.unwrap();
+            kat.output(&mut out);
+        } else {
+            assert_eq!(result, Err(UnsupportedCpu));
+            assert_eq!(out.v.poly, [-1; 32]);
+            assert_eq!(out.sigma.pi.lanes_proof.gamma, [-1]);
+            let mut actual = [0; 64];
+            let mut expected = [0; 64];
+            rng.fill(&mut actual);
+            kat.rng("eval_seed").fill(&mut expected);
+            assert_eq!(actual, expected);
         }
-        kat.output(&mut out);
     }
 }
 

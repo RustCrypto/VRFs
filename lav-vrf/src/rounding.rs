@@ -445,7 +445,7 @@ fn set_lanes_plus_ulp(
 }
 /// # Safety
 ///
-/// The CPU must support AVX2 and FMA.
+/// The CPU must support AVX2, FMA, and SSE4.1.
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 pub unsafe fn r_prove(
     out: &mut R_PROOF,

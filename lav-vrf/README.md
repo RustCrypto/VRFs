@@ -36,9 +36,9 @@ references to parameters, keys, and outputs. Pass the message to `lav_eval` or
 The proof owns its buffers and can be reused across evaluations.
 
 The [known-answer tests][kats] check key generation and proof verification
-against the C implementation on 32-bit x86, x86-64, and AArch64. Evaluation
-uses an x86 Gaussian sampler. Calling `lav_eval` is unsafe and requires a CPU
-with AVX2 and FMA.
+against the C implementation on 32-bit x86, x86-64, and AArch64. Proof generation
+is available on x86 and x86-64. `lav_eval` checks for AVX2, FMA, and SSE4.1 and
+returns `Err(UnsupportedCpu)` if a required feature is unavailable.
 
 ## Minimum Supported Rust Version
 
