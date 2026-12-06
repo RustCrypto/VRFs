@@ -70,32 +70,23 @@ pub fn lav_keygen(pk: &mut LAV_PK, sk: &mut LAV_SK, pp: &LAV_PP, ctx: &mut aes25
     to_crt_ntt(&mut s_ntt, &sk.s);
     for (dst, row) in pk.t.iter_mut().zip(&pp.A_crt) {
         let mut product = LANES_PLUS_Rq_CRT::default();
-        // SAFETY: both inputs contain LAV_L polynomials and the output is disjoint.
-        unsafe {
-            lanes_plus_rq_crt_inner_product_ntt(&mut product, row.as_ptr(), s_ntt.as_ptr(), LAV_L);
-            rp_intt(product.poly_p.as_mut_ptr());
-            lanes_plus_crt_to_rounding(dst, &product);
-        }
+        lanes_plus_rq_crt_inner_product_ntt(&mut product, row, &s_ntt);
+        rp_intt(&mut product.poly_p);
+        lanes_plus_crt_to_rounding(dst, &product);
     }
 }
 
 fn to_crt_ntt(out: &mut [LANES_PLUS_Rq_CRT; LAV_L], input: &[LANES_PLUS_Rq; LAV_L]) {
     for (dst, src) in out.iter_mut().zip(input) {
-        // SAFETY: each input and output is a complete polynomial.
-        unsafe {
-            lanes_plus_rq_to_crt(dst, src);
-            rp_ntt(dst.poly_p.as_mut_ptr());
-        }
+        lanes_plus_rq_to_crt(dst, src);
+        rp_ntt(&mut dst.poly_p);
     }
 }
 
 fn public_key_ntt(out: &mut [LANES_PLUS_Rq_CRT; LAV_N], pk: &LAV_PK) {
     for (dst, src) in out.iter_mut().zip(&pk.t) {
-        // SAFETY: each input and output is a complete polynomial.
-        unsafe {
-            lanes_plus_rounding_mulq0_to_crt(dst, src);
-            rp_ntt(dst.poly_p.as_mut_ptr());
-        }
+        lanes_plus_rounding_mulq0_to_crt(dst, src);
+        rp_ntt(&mut dst.poly_p);
     }
 }
 
@@ -117,19 +108,15 @@ fn eval_callback(out: &mut [u8], a: &[[LANES_PLUS_Rq_CRT; LAV_L]; LAV_N], y: &[L
     let mut y_ntt = [LANES_PLUS_Rq_CRT::default(); LAV_L];
     y_ntt.copy_from_slice(y);
     for poly in &mut y_ntt {
-        // SAFETY: poly_p contains exactly 32 coefficients.
-        unsafe { rp_ntt(poly.poly_p.as_mut_ptr()) };
+        rp_ntt(&mut poly.poly_p);
     }
 
     for (bytes, row) in out.chunks_exact_mut(2 * 32).zip(a) {
         let mut product = LANES_PLUS_Rq_CRT::default();
         let mut w = LANES_PLUS_Rq::default();
-        // SAFETY: both inputs contain LAV_L polynomials and the outputs are disjoint.
-        unsafe {
-            lanes_plus_rq_crt_inner_product_ntt(&mut product, row.as_ptr(), y_ntt.as_ptr(), LAV_L);
-            rp_intt(product.poly_p.as_mut_ptr());
-            lanes_plus_crt_to_rq(&mut w, &product);
-        }
+        lanes_plus_rq_crt_inner_product_ntt(&mut product, row, &y_ntt);
+        rp_intt(&mut product.poly_p);
+        lanes_plus_crt_to_rq(&mut w, &product);
         write_high_bits(bytes, &w);
     }
 }
@@ -144,29 +131,17 @@ fn compute_w2(
     let mut z_ntt = [LANES_PLUS_Rq_CRT::default(); LAV_L];
     to_crt_ntt(&mut z_ntt, z);
     let mut c_ntt = LANES_PLUS_Rq_CRT::default();
-    // SAFETY: the CRT conversion and transform use the full fixed-size polynomials.
-    unsafe {
-        lanes_plus_rq_to_crt(&mut c_ntt, c);
-        rp_ntt(c_ntt.poly_p.as_mut_ptr());
-    }
+    lanes_plus_rq_to_crt(&mut c_ntt, c);
+    rp_ntt(&mut c_ntt.poly_p);
 
     for i in 0..LAV_N {
         let mut az = LANES_PLUS_Rq_CRT::default();
         let mut ct = LANES_PLUS_Rq_CRT::default();
-        // SAFETY: a[i] and z_ntt both have LAV_L elements. Both products
-        // write to their own local polynomial.
-        unsafe {
-            lanes_plus_rq_crt_inner_product_nomodq_ntt(
-                &mut az,
-                a[i].as_ptr(),
-                z_ntt.as_ptr(),
-                LAV_L,
-            );
-            lanes_plus_rq_crt_mul_ntt(&mut ct, &c_ntt, &q0t_ntt[i]);
-            lanes_plus_rq_crt_sub_assign(&mut az, &ct);
-            rp_intt(az.poly_p.as_mut_ptr());
-            lanes_plus_crt_to_rq(&mut w2[i], &az);
-        }
+        lanes_plus_rq_crt_inner_product_nomodq_ntt(&mut az, &a[i], &z_ntt);
+        lanes_plus_rq_crt_mul_ntt(&mut ct, &c_ntt, &q0t_ntt[i]);
+        lanes_plus_rq_crt_sub_assign(&mut az, &ct);
+        rp_intt(&mut az.poly_p);
+        lanes_plus_crt_to_rq(&mut w2[i], &az);
     }
 }
 
@@ -188,14 +163,11 @@ pub unsafe fn lav_eval(
     let mut s = [LANES_PLUS_Rq_CRT::default(); LAV_L];
     lav_sampler_g_crt(&mut b, msg);
     let mut bs = LANES_PLUS_Rq_CRT::default();
-    // SAFETY: b and s are disjoint arrays with the same fixed length.
-    unsafe {
-        for (dst, src) in s.iter_mut().zip(&sk.s) {
-            lanes_plus_rq_to_crt(dst, src);
-        }
-        lanes_plus_rq_crt_inner_product_nomodq(&mut bs, b.as_ptr(), s.as_ptr(), LAV_L);
-        lanes_plus_crt_to_rounding(&mut out.v, &bs);
+    for (dst, src) in s.iter_mut().zip(&sk.s) {
+        lanes_plus_rq_to_crt(dst, src);
     }
+    lanes_plus_rq_crt_inner_product_nomodq(&mut bs, &b, &s);
+    lanes_plus_crt_to_rounding(&mut out.v, &bs);
 
     let ulp = R_ULP {
         B_crt: &b,
@@ -261,7 +233,5 @@ pub fn lav_verify(pp: &LAV_PP, pk: &LAV_PK, msg: &[u8], proof: &LAV_VRF) -> i32 
             }
         },
     };
-    // SAFETY: the statement has LAV_L elements, matching z. The LANES
-    // verifier checks the length of gamma before reading it.
-    unsafe { r_ver(&pp.pp_prime, &ulp, &proof.sigma, Some(&rho)) }
+    r_ver(&pp.pp_prime, &ulp, &proof.sigma, Some(&rho))
 }
