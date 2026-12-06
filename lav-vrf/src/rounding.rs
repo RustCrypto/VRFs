@@ -54,8 +54,7 @@ unsafe fn ct_neq(x: uint64_t, y: uint64_t) -> uint64_t {
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 static mut lanes_plus_q0: uint64_t = 61 as uint64_t;
 pub fn r_gen(pp: &mut R_PP, ctx: &mut aes256ctr_ctx) {
-    // SAFETY: LANES+ writes the fixed parameter arrays and advances this RNG.
-    unsafe { lanes_plus_gen(pp, ctx) };
+    lanes_plus_gen(pp, ctx);
 }
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 static mut q0_decomp: [[int8_t; 4]; 61] = [
@@ -426,66 +425,29 @@ static mut q0_decomp: [[int8_t; 4]; 61] = [
         1 as ::core::ffi::c_int as int8_t,
     ],
 ];
-static mut g: [int8_t; 4] = [
+static g: [int8_t; 4] = [
     1 as ::core::ffi::c_int as int8_t,
     3 as ::core::ffi::c_int as int8_t,
     9 as ::core::ffi::c_int as int8_t,
     17 as ::core::ffi::c_int as int8_t,
 ];
-unsafe fn set_lanes_plus_ulp(
-    mut B_crt: *mut LANES_PLUS_Rq_CRT,
-    mut t_crt: *mut LANES_PLUS_Rq_CRT,
-    mut G1: *mut [int64_t; 32],
-    mut G2: *mut [int64_t; 128],
-    mut v: *const LANES_PLUS_Rq,
+fn set_lanes_plus_ulp(
+    b_crt: &mut LANES_PLUS_Rq_CRT,
+    t_crt: &mut LANES_PLUS_Rq_CRT,
+    g1: &mut [[i64; 32]; 32],
+    g2: &mut [[i64; 128]; 32],
+    v: &LANES_PLUS_Rq,
 ) {
-    let mut i: size_t = 0;
-    let mut j: size_t = 0;
-    (*B_crt).poly_q0[0 as ::core::ffi::c_int as usize] = 60 as ::core::ffi::c_int
-        as int32_t;
-    (*B_crt).poly_p[0 as ::core::ffi::c_int as usize] = 773725730 as int64_t;
-    i = 1 as size_t;
-    while i < 32 as size_t {
-        (*B_crt).poly_q0[i as usize] = 0 as ::core::ffi::c_int as int32_t;
-        (*B_crt).poly_p[i as usize] = 0 as int64_t;
-        i = i.wrapping_add(1);
-    }
+    *b_crt = LANES_PLUS_Rq_CRT::default();
+    b_crt.poly_q0[0] = 60;
+    b_crt.poly_p[0] = 773_725_730;
     lanes_plus_rounding_mulq0_to_crt(t_crt, v);
-    i = 0 as size_t;
-    while i < 32 as size_t {
-        j = 0 as size_t;
-        while j < 32 as size_t {
-            (*G1.offset(i as isize))[j as usize] = 0 as int64_t;
-            j = j.wrapping_add(1);
-        }
-        i = i.wrapping_add(1);
-    }
-    i = 0 as size_t;
-    while i < 32 as size_t {
-        (*G1.offset(i as isize))[i as usize] = 1 as int64_t;
-        i = i.wrapping_add(1);
-    }
-    i = 0 as size_t;
-    while i < 32 as size_t {
-        j = 0 as size_t;
-        while j < (32 as ::core::ffi::c_int * 4 as ::core::ffi::c_int) as size_t {
-            (*G2.offset(i as isize))[j as usize] = 0 as int64_t;
-            j = j.wrapping_add(1);
-        }
-        i = i.wrapping_add(1);
-    }
-    i = 0 as size_t;
-    while i < 32 as size_t {
-        j = 0 as size_t;
-        while j < 4 as size_t {
-            (*G2
-                .offset(
-                    i as isize,
-                ))[(4 as size_t).wrapping_mul(i).wrapping_add(j) as usize] = g[j
-                as usize] as int64_t;
-            j = j.wrapping_add(1);
-        }
-        i = i.wrapping_add(1);
+    let gadget = g.map(i64::from);
+    for i in 0..32 {
+        g1[i].fill(0);
+        g1[i][i] = 1;
+        g2[i].fill(0);
+        g2[i][4 * i..4 * i + 4].copy_from_slice(&gadget);
     }
 }
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
@@ -522,22 +484,11 @@ pub unsafe fn r_prove(
     for (dst, src) in s_crt.iter_mut().zip(s) {
         lanes_plus_rq_to_crt(dst, src);
     }
-    lanes_plus_rq_crt_inner_product_nomodq(
-        &raw mut e_crt,
-        ulp.B_crt.as_ptr(),
-        s_crt.as_ptr(),
-        ulp.B_crt.len(),
-    );
+    lanes_plus_rq_crt_inner_product_nomodq(&mut e_crt, ulp.B_crt, &s_crt);
     drop(s_crt);
-    set_lanes_plus_ulp(
-        &raw mut neg_I_crt,
-        &raw mut q0_v_crt,
-        &raw mut I_d as *mut [int64_t; 32],
-        &raw mut G as *mut [int64_t; 128],
-        ulp.v,
-    );
+    set_lanes_plus_ulp(&mut neg_I_crt, &mut q0_v_crt, &mut I_d, &mut G, ulp.v);
     lanes_plus_rq_crt_sub_assign_nomodq(&mut e_crt, &q0_v_crt);
-    lanes_plus_crt_to_rq(&raw mut e, &raw mut e_crt);
+    lanes_plus_crt_to_rq(&mut e, &e_crt);
     i = 0 as size_t;
     while i < (32 as ::core::ffi::c_int * 4 as ::core::ffi::c_int) as size_t {
         b[i as usize] = 0 as int64_t;
@@ -574,37 +525,31 @@ pub unsafe fn r_prove(
         lanes_com_sec: LANES_COM_SEC {
             r: [LANES_Rqhat_16 { poly: [0; 128] }; 22],
         },
-        m: &raw mut e,
-        r: s.as_ptr(),
-        v: &raw mut b as *mut int64_t,
+        m: &e,
+        r: s,
+        v: &b,
         u: LANES_PLUS_Rq { poly: [0; 32] },
     };
-    lanes_plus_com(
-        &raw mut out.t,
-        &raw mut lanes_plus_com_sec,
-        pp,
-        ctx,
-    );
-    let mut lanes_plus_ulp: LANES_PLUS_ULP = LANES_PLUS_ULP {
-        A_crt: ulp.B_crt.as_ptr(),
-        B_crt: &raw mut neg_I_crt,
-        t_crt: &raw mut q0_v_crt,
-        G1: &raw mut I_d as *mut [int64_t; 32] as *const [int64_t; 32],
-        G2: &raw mut G as *mut [int64_t; 128] as *const [int64_t; 128],
-        dim_r: ulp.B_crt.len(),
+    lanes_plus_com(&mut out.t, &mut lanes_plus_com_sec, pp, ctx);
+    let lanes_plus_ulp = LANES_PLUS_ULP {
+        A_crt: ulp.B_crt,
+        B_crt: &neg_I_crt,
+        t_crt: &q0_v_crt,
+        G1: &I_d,
+        G2: &G,
     };
     lanes_plus_prove(
         &mut out.pi,
         pp,
         lanes_mp_prove,
-        &raw mut lanes_plus_ulp,
-        &raw mut out.t,
-        &raw mut lanes_plus_com_sec,
+        &lanes_plus_ulp,
+        &out.t,
+        &lanes_plus_com_sec,
         ctx,
         rho,
     );
 }
-pub unsafe fn r_ver(
+pub fn r_ver(
     pp: &R_PP,
     ulp: &R_ULP<'_>,
     in_0: &R_PROOF,
@@ -623,27 +568,15 @@ pub unsafe fn r_ver(
         poly_p: [0; 32],
     };
     let mut I_d: [[int64_t; 32]; 32] = [[0; 32]; 32];
-    set_lanes_plus_ulp(
-        &raw mut neg_I_crt,
-        &raw mut q0_v_crt,
-        &raw mut I_d as *mut [int64_t; 32],
-        &raw mut G as *mut [int64_t; 128],
-        ulp.v,
-    );
-    let mut lanes_plus_ulp: LANES_PLUS_ULP = LANES_PLUS_ULP {
-        A_crt: ulp.B_crt.as_ptr(),
-        B_crt: &raw mut neg_I_crt,
-        t_crt: &raw mut q0_v_crt,
-        G1: &raw mut I_d as *mut [int64_t; 32] as *const [int64_t; 32],
-        G2: &raw mut G as *mut [int64_t; 128] as *const [int64_t; 128],
-        dim_r: ulp.B_crt.len(),
+    set_lanes_plus_ulp(&mut neg_I_crt, &mut q0_v_crt, &mut I_d, &mut G, ulp.v);
+    let lanes_plus_ulp = LANES_PLUS_ULP {
+        A_crt: ulp.B_crt,
+        B_crt: &neg_I_crt,
+        t_crt: &q0_v_crt,
+        G1: &I_d,
+        G2: &G,
     };
-    return lanes_plus_ver(
-        pp,
-        lanes_mp_ver,
-        &raw mut lanes_plus_ulp,
-        &raw const in_0.t,
-        &in_0.pi,
-        rho,
-    );
+    // SAFETY: the statement borrows its matrices, LANES+ checks the proof
+    // dimensions, and lanes_mp_ver accepts the LANES verifier's input.
+    unsafe { lanes_plus_ver(pp, lanes_mp_ver, &lanes_plus_ulp, &in_0.t, &in_0.pi, rho) }
 }
