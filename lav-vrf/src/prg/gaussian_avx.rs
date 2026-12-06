@@ -1,36 +1,23 @@
 use crate::prg::aes256ctr::Aes256Ctr;
 
 #[cfg(target_arch = "x86")]
-pub use ::core::arch::x86::{
-    __m128i, __m128d, __m256i, __m256d, _mm_add_epi64, _mm_storel_epi64, _mm_setzero_pd,
-    _mm_castsi128_pd, _mm_castpd_si128, _mm_cvtpd_epi32, _mm_set_sd, _mm_set_epi64x,
-    _mm_slli_epi64, _mm_floor_pd,
-    _mm_add_sd, _mm_mul_sd, _mm_sub_sd, _mm256_add_pd, _mm256_sub_pd, _mm256_mul_pd,
-    _mm256_fmadd_pd, _mm256_floor_pd, _mm256_castpd_si256, _mm256_castsi256_pd,
-    _mm256_add_epi64, _mm256_sub_epi64, _mm256_cmpeq_epi64, _mm256_and_si256,
-    _mm256_or_si256, _mm256_mul_epu32, _mm256_sllv_epi64, _mm256_set_epi64x,
-    _mm256_slli_epi64, _mm256_srli_epi64, _mm256_setzero_si256, _mm256_loadu_si256,
-    _mm256_storeu_si256, _mm256_setzero_pd, _mm_setzero_si128,
-};
+use core::arch::x86 as arch;
 #[cfg(target_arch = "x86_64")]
-pub use ::core::arch::x86_64::{
-    __m128i, __m128d, __m256i, __m256d, _mm_add_epi64, _mm_storel_epi64, _mm_setzero_pd,
-    _mm_castsi128_pd, _mm_castpd_si128, _mm_cvtpd_epi32, _mm_set_sd,
-    _mm_set_epi64x, _mm_slli_epi64, _mm_floor_pd, _mm_add_sd, _mm_mul_sd, _mm_sub_sd,
-    _mm256_add_pd, _mm256_sub_pd, _mm256_mul_pd, _mm256_fmadd_pd, _mm256_floor_pd,
-    _mm256_castpd_si256, _mm256_castsi256_pd, _mm256_add_epi64, _mm256_sub_epi64,
-    _mm256_cmpeq_epi64, _mm256_and_si256, _mm256_or_si256, _mm256_mul_epu32,
-    _mm256_sllv_epi64, _mm256_set_epi64x, _mm256_slli_epi64, _mm256_srli_epi64,
-    _mm256_setzero_si256, _mm256_loadu_si256, _mm256_storeu_si256, _mm256_setzero_pd,
-    _mm_setzero_si128,
+use core::arch::x86_64 as arch;
+use arch::{
+    __m128d, __m128i, __m256d, __m256i, _mm_add_epi64, _mm_add_sd, _mm_castpd_si128,
+    _mm_cvtpd_epi32, _mm_floor_pd, _mm_mul_sd, _mm_set_sd, _mm_setzero_pd, _mm_setzero_si128,
+    _mm_slli_epi64, _mm_storel_epi64, _mm_sub_sd, _mm256_add_epi64, _mm256_add_pd,
+    _mm256_and_si256, _mm256_castpd_si256, _mm256_castsi256_pd, _mm256_cmpeq_epi64,
+    _mm256_floor_pd, _mm256_fmadd_pd, _mm256_loadu_si256, _mm256_mul_epu32, _mm256_mul_pd,
+    _mm256_or_si256, _mm256_set_epi64x, _mm256_set1_epi64x, _mm256_set1_pd, _mm256_setzero_pd,
+    _mm256_setzero_si256, _mm256_slli_epi64, _mm256_sllv_epi64, _mm256_srli_epi64,
+    _mm256_storeu_si256, _mm256_sub_epi64, _mm256_sub_pd,
 };
-pub type size_t = usize;
-pub type uint8_t = u8;
-pub type int16_t = i16;
-pub type uint16_t = u16;
-pub type uint32_t = u32;
+
 pub type int64_t = i64;
 pub type uint64_t = u64;
+
 #[inline]
 fn con_sub(x: uint64_t, q: uint64_t) -> uint64_t {
     return x
@@ -39,452 +26,65 @@ fn con_sub(x: uint64_t, q: uint64_t) -> uint64_t {
                 .wrapping_neg() & q,
         );
 }
-static V_CDT: [[__m256i; 2]; 9] = unsafe { [
-    [
-        ::core::mem::transmute([
-            2200310400551559144_i64,
-            2200310400551559144_i64,
-            2200310400551559144_i64,
-            2200310400551559144_i64,
-        ]),
-        ::core::mem::transmute([
-            3327841033070651387_i64,
-            3327841033070651387_i64,
-            3327841033070651387_i64,
-            3327841033070651387_i64,
-        ]),
-    ],
-    [
-        ::core::mem::transmute([
-            7912151619254726620_i64,
-            7912151619254726620_i64,
-            7912151619254726620_i64,
-            7912151619254726620_i64,
-        ]),
-        ::core::mem::transmute([
-            380075531178589176_i64,
-            380075531178589176_i64,
-            380075531178589176_i64,
-            380075531178589176_i64,
-        ]),
-    ],
-    [
-        ::core::mem::transmute([
-            5167367257772081627_i64,
-            5167367257772081627_i64,
-            5167367257772081627_i64,
-            5167367257772081627_i64,
-        ]),
-        ::core::mem::transmute([
-            11604843442081400_i64,
-            11604843442081400_i64,
-            11604843442081400_i64,
-            11604843442081400_i64,
-        ]),
-    ],
-    [
-        ::core::mem::transmute([
-            5081592746475748971_i64,
-            5081592746475748971_i64,
-            5081592746475748971_i64,
-            5081592746475748971_i64,
-        ]),
-        ::core::mem::transmute([
-            90134450315532_i64,
-            90134450315532_i64,
-            90134450315532_i64,
-            90134450315532_i64,
-        ]),
-    ],
-    [
-        ::core::mem::transmute([
-            6522074513864805092_i64,
-            6522074513864805092_i64,
-            6522074513864805092_i64,
-            6522074513864805092_i64,
-        ]),
-        ::core::mem::transmute([
-            175786317361_i64,
-            175786317361_i64,
-            175786317361_i64,
-            175786317361_i64,
-        ]),
-    ],
-    [
-        ::core::mem::transmute([
-            2579734681240182346_i64,
-            2579734681240182346_i64,
-            2579734681240182346_i64,
-            2579734681240182346_i64,
-        ]),
-        ::core::mem::transmute([
-            85801740 as ::core::ffi::c_int as ::core::ffi::c_longlong,
-            85801740 as ::core::ffi::c_int as ::core::ffi::c_longlong,
-            85801740 as ::core::ffi::c_int as ::core::ffi::c_longlong,
-            85801740 as ::core::ffi::c_int as ::core::ffi::c_longlong,
-        ]),
-    ],
-    [
-        ::core::mem::transmute([
-            8175784047440310133_i64,
-            8175784047440310133_i64,
-            8175784047440310133_i64,
-            8175784047440310133_i64,
-        ]),
-        ::core::mem::transmute([
-            10472 as ::core::ffi::c_int as ::core::ffi::c_longlong,
-            10472 as ::core::ffi::c_int as ::core::ffi::c_longlong,
-            10472 as ::core::ffi::c_int as ::core::ffi::c_longlong,
-            10472 as ::core::ffi::c_int as ::core::ffi::c_longlong,
-        ]),
-    ],
-    [
-        ::core::mem::transmute([
-            2947787991558061753_i64,
-            2947787991558061753_i64,
-            2947787991558061753_i64,
-            2947787991558061753_i64,
-        ]),
-        ::core::mem::transmute([
-            0 as ::core::ffi::c_int as ::core::ffi::c_longlong,
-            0 as ::core::ffi::c_int as ::core::ffi::c_longlong,
-            0 as ::core::ffi::c_int as ::core::ffi::c_longlong,
-            0 as ::core::ffi::c_int as ::core::ffi::c_longlong,
-        ]),
-    ],
-    [
-        ::core::mem::transmute([
-            22489665999543_i64,
-            22489665999543_i64,
-            22489665999543_i64,
-            22489665999543_i64,
-        ]),
-        ::core::mem::transmute([
-            0 as ::core::ffi::c_int as ::core::ffi::c_longlong,
-            0 as ::core::ffi::c_int as ::core::ffi::c_longlong,
-            0 as ::core::ffi::c_int as ::core::ffi::c_longlong,
-            0 as ::core::ffi::c_int as ::core::ffi::c_longlong,
-        ]),
-    ],
-] };
-static V_CDT_LOW_MASK: __m256i = unsafe {
-    ::core::mem::transmute([
-        0x7fffffffffffffff_i64,
-        0x7fffffffffffffff_i64,
-        0x7fffffffffffffff_i64,
-        0x7fffffffffffffff_i64,
-    ])
-};
-static V_K_S1: __m256i = unsafe {
-    ::core::mem::transmute([
-        7 as ::core::ffi::c_int as ::core::ffi::c_longlong,
-        7 as ::core::ffi::c_int as ::core::ffi::c_longlong,
-        7 as ::core::ffi::c_int as ::core::ffi::c_longlong,
-        7 as ::core::ffi::c_int as ::core::ffi::c_longlong,
-    ])
-};
-static V_K_S2: __m256i = unsafe {
-    ::core::mem::transmute([
-        308 as ::core::ffi::c_int as ::core::ffi::c_longlong,
-        308 as ::core::ffi::c_int as ::core::ffi::c_longlong,
-        308 as ::core::ffi::c_int as ::core::ffi::c_longlong,
-        308 as ::core::ffi::c_int as ::core::ffi::c_longlong,
-    ])
-};
-static V_K_PHIETA_M: __m256i = unsafe {
-    ::core::mem::transmute([
-        1227652 as ::core::ffi::c_longlong,
-        1227652 as ::core::ffi::c_longlong,
-        1227652 as ::core::ffi::c_longlong,
-        1227652 as ::core::ffi::c_longlong,
-    ])
-};
-static V_K_PHIETA: __m256i = unsafe {
-    ::core::mem::transmute([
-        258812 as ::core::ffi::c_longlong,
-        258812 as ::core::ffi::c_longlong,
-        258812 as ::core::ffi::c_longlong,
-        258812 as ::core::ffi::c_longlong,
-    ])
-};
-static EXP_COFF: [__m256i; 10] = unsafe {
-    [
-        ::core::mem::transmute([
-            0x3e833b70ffa2c5d4_i64,
-            0x3e833b70ffa2c5d4_i64,
-            0x3e833b70ffa2c5d4_i64,
-            0x3e833b70ffa2c5d4_i64,
-        ]),
-        ::core::mem::transmute([
-            0x3eb4a480fda7e6e1_i64,
-            0x3eb4a480fda7e6e1_i64,
-            0x3eb4a480fda7e6e1_i64,
-            0x3eb4a480fda7e6e1_i64,
-        ]),
-        ::core::mem::transmute([
-            0x3ef01b254493363f_i64,
-            0x3ef01b254493363f_i64,
-            0x3ef01b254493363f_i64,
-            0x3ef01b254493363f_i64,
-        ]),
-        ::core::mem::transmute([
-            0x3f242e0e0aa273cc_i64,
-            0x3f242e0e0aa273cc_i64,
-            0x3f242e0e0aa273cc_i64,
-            0x3f242e0e0aa273cc_i64,
-        ]),
-        ::core::mem::transmute([
-            0x3f55d8a2334ed31b_i64,
-            0x3f55d8a2334ed31b_i64,
-            0x3f55d8a2334ed31b_i64,
-            0x3f55d8a2334ed31b_i64,
-        ]),
-        ::core::mem::transmute([
-            0x3f83b2aa56db0f1a_i64,
-            0x3f83b2aa56db0f1a_i64,
-            0x3f83b2aa56db0f1a_i64,
-            0x3f83b2aa56db0f1a_i64,
-        ]),
-        ::core::mem::transmute([
-            0x3fac6b08e11fc57e_i64,
-            0x3fac6b08e11fc57e_i64,
-            0x3fac6b08e11fc57e_i64,
-            0x3fac6b08e11fc57e_i64,
-        ]),
-        ::core::mem::transmute([
-            0x3fcebfbdff556072_i64,
-            0x3fcebfbdff556072_i64,
-            0x3fcebfbdff556072_i64,
-            0x3fcebfbdff556072_i64,
-        ]),
-        ::core::mem::transmute([
-            0x3fe62e42fefa7fe6_i64,
-            0x3fe62e42fefa7fe6_i64,
-            0x3fe62e42fefa7fe6_i64,
-            0x3fe62e42fefa7fe6_i64,
-        ]),
-        ::core::mem::transmute([
-            0x3ff0000000000000_i64,
-            0x3ff0000000000000_i64,
-            0x3ff0000000000000_i64,
-            0x3ff0000000000000_i64,
-        ]),
-    ]
-};
-static V_INT64_DOUBLE: __m256d = unsafe {
-    ::core::mem::transmute([
-        0x10000000000000_i64 as ::core::ffi::c_double,
-        0x10000000000000_i64 as ::core::ffi::c_double,
-        0x10000000000000_i64 as ::core::ffi::c_double,
-        0x10000000000000_i64 as ::core::ffi::c_double,
-    ])
-};
-static V_DOUBLE_INT64: __m256d = unsafe {
-    ::core::mem::transmute([
-        0x18000000000000_i64 as ::core::ffi::c_double,
-        0x18000000000000_i64 as ::core::ffi::c_double,
-        0x18000000000000_i64 as ::core::ffi::c_double,
-        0x18000000000000_i64 as ::core::ffi::c_double,
-    ])
-};
-static V_EXP_MANTISSA_MASK: __m256i = unsafe {
-    ::core::mem::transmute([
-        ((1 as ::core::ffi::c_longlong) << 52 as ::core::ffi::c_int)
-            - 1 as ::core::ffi::c_longlong,
-        ((1 as ::core::ffi::c_longlong) << 52 as ::core::ffi::c_int)
-            - 1 as ::core::ffi::c_longlong,
-        ((1 as ::core::ffi::c_longlong) << 52 as ::core::ffi::c_int)
-            - 1 as ::core::ffi::c_longlong,
-        ((1 as ::core::ffi::c_longlong) << 52 as ::core::ffi::c_int)
-            - 1 as ::core::ffi::c_longlong,
-    ])
-};
-static V_RES_MANTISSA: __m256i = unsafe {
-    ::core::mem::transmute([
-        (1 as ::core::ffi::c_longlong) << 52 as ::core::ffi::c_int,
-        (1 as ::core::ffi::c_longlong) << 52 as ::core::ffi::c_int,
-        (1 as ::core::ffi::c_longlong) << 52 as ::core::ffi::c_int,
-        (1 as ::core::ffi::c_longlong) << 52 as ::core::ffi::c_int,
-    ])
-};
-static V_RES_EXPONENT: __m256i = unsafe {
-    ::core::mem::transmute([
-        (8 as ::core::ffi::c_int * 9 as ::core::ffi::c_int
-            - (52 as ::core::ffi::c_int + 1 as ::core::ffi::c_int)
-            - 1023 as ::core::ffi::c_int + 1 as ::core::ffi::c_int)
-            as ::core::ffi::c_longlong,
-        (8 as ::core::ffi::c_int * 9 as ::core::ffi::c_int
-            - (52 as ::core::ffi::c_int + 1 as ::core::ffi::c_int)
-            - 1023 as ::core::ffi::c_int + 1 as ::core::ffi::c_int)
-            as ::core::ffi::c_longlong,
-        (8 as ::core::ffi::c_int * 9 as ::core::ffi::c_int
-            - (52 as ::core::ffi::c_int + 1 as ::core::ffi::c_int)
-            - 1023 as ::core::ffi::c_int + 1 as ::core::ffi::c_int)
-            as ::core::ffi::c_longlong,
-        (8 as ::core::ffi::c_int * 9 as ::core::ffi::c_int
-            - (52 as ::core::ffi::c_int + 1 as ::core::ffi::c_int)
-            - 1023 as ::core::ffi::c_int + 1 as ::core::ffi::c_int)
-            as ::core::ffi::c_longlong,
-    ])
-};
-static V_R_MANTISSA_MASK: __m256i = unsafe {
-    ::core::mem::transmute([
-        ((1 as ::core::ffi::c_longlong)
-            << 52 as ::core::ffi::c_int + 1 as ::core::ffi::c_int)
-            - 1 as ::core::ffi::c_longlong,
-        ((1 as ::core::ffi::c_longlong)
-            << 52 as ::core::ffi::c_int + 1 as ::core::ffi::c_int)
-            - 1 as ::core::ffi::c_longlong,
-        ((1 as ::core::ffi::c_longlong)
-            << 52 as ::core::ffi::c_int + 1 as ::core::ffi::c_int)
-            - 1 as ::core::ffi::c_longlong,
-        ((1 as ::core::ffi::c_longlong)
-            << 52 as ::core::ffi::c_int + 1 as ::core::ffi::c_int)
-            - 1 as ::core::ffi::c_longlong,
-    ])
-};
-static V_1: __m256i = unsafe {
-    ::core::mem::transmute([
-        1 as ::core::ffi::c_int as ::core::ffi::c_longlong,
-        1 as ::core::ffi::c_int as ::core::ffi::c_longlong,
-        1 as ::core::ffi::c_int as ::core::ffi::c_longlong,
-        1 as ::core::ffi::c_int as ::core::ffi::c_longlong,
-    ])
-};
-static V_DOUBLE_ONE: __m256i = unsafe {
-    ::core::mem::transmute([
-        (1023 as ::core::ffi::c_longlong) << 52 as ::core::ffi::c_int,
-        (1023 as ::core::ffi::c_longlong) << 52 as ::core::ffi::c_int,
-        (1023 as ::core::ffi::c_longlong) << 52 as ::core::ffi::c_int,
-        (1023 as ::core::ffi::c_longlong) << 52 as ::core::ffi::c_int,
-    ])
-};
-static V_K_S1_2_INV: __m256d = unsafe {
-    ::core::mem::transmute([
-        -1.0f64
-            / (7 as ::core::ffi::c_int * 7 as ::core::ffi::c_int)
-                as ::core::ffi::c_double,
-        -1.0f64
-            / (7 as ::core::ffi::c_int * 7 as ::core::ffi::c_int)
-                as ::core::ffi::c_double,
-        -1.0f64
-            / (7 as ::core::ffi::c_int * 7 as ::core::ffi::c_int)
-                as ::core::ffi::c_double,
-        -1.0f64
-            / (7 as ::core::ffi::c_int * 7 as ::core::ffi::c_int)
-                as ::core::ffi::c_double,
-    ])
-};
-static V_K_S2_2_INV: __m256d = unsafe {
-    ::core::mem::transmute([
-        -1.0f64
-            / (308 as ::core::ffi::c_int * 308 as ::core::ffi::c_int)
-                as ::core::ffi::c_double,
-        -1.0f64
-            / (308 as ::core::ffi::c_int * 308 as ::core::ffi::c_int)
-                as ::core::ffi::c_double,
-        -1.0f64
-            / (308 as ::core::ffi::c_int * 308 as ::core::ffi::c_int)
-                as ::core::ffi::c_double,
-        -1.0f64
-            / (308 as ::core::ffi::c_int * 308 as ::core::ffi::c_int)
-                as ::core::ffi::c_double,
-    ])
-};
-static V_K_PHIETA_M_2_INV: __m256d = unsafe {
-    ::core::mem::transmute([
-        -1.0f64
-            / (1227652 as ::core::ffi::c_longlong * 1227652 as ::core::ffi::c_longlong)
-                as ::core::ffi::c_double,
-        -1.0f64
-            / (1227652 as ::core::ffi::c_longlong * 1227652 as ::core::ffi::c_longlong)
-                as ::core::ffi::c_double,
-        -1.0f64
-            / (1227652 as ::core::ffi::c_longlong * 1227652 as ::core::ffi::c_longlong)
-                as ::core::ffi::c_double,
-        -1.0f64
-            / (1227652 as ::core::ffi::c_longlong * 1227652 as ::core::ffi::c_longlong)
-                as ::core::ffi::c_double,
-    ])
-};
-static V_K_PHIETA_2_INV: __m256d = unsafe {
-    ::core::mem::transmute([
-        -1.0f64
-            / (258812 as ::core::ffi::c_longlong * 258812 as ::core::ffi::c_longlong)
-                as ::core::ffi::c_double,
-        -1.0f64
-            / (258812 as ::core::ffi::c_longlong * 258812 as ::core::ffi::c_longlong)
-                as ::core::ffi::c_double,
-        -1.0f64
-            / (258812 as ::core::ffi::c_longlong * 258812 as ::core::ffi::c_longlong)
-                as ::core::ffi::c_double,
-        -1.0f64
-            / (258812 as ::core::ffi::c_longlong * 258812 as ::core::ffi::c_longlong)
-                as ::core::ffi::c_double,
-    ])
-};
-static REJ_V_K_PHIETA_M_2_INV: __m128d = unsafe {
-    ::core::mem::transmute([
-        -(-1.0f64
-            / (1227652 as ::core::ffi::c_longlong * 1227652 as ::core::ffi::c_longlong)
-                as ::core::ffi::c_double),
-        0 as ::core::ffi::c_int as ::core::ffi::c_double,
-    ])
-};
-static REJ_V_K_PHIETA_2_INV: __m128d = unsafe {
-    ::core::mem::transmute([
-        -(-1.0f64
-            / (258812 as ::core::ffi::c_longlong * 258812 as ::core::ffi::c_longlong)
-                as ::core::ffi::c_double),
-        0 as ::core::ffi::c_int as ::core::ffi::c_double,
-    ])
-};
-static REJ_V_MU: __m128d = unsafe {
-    ::core::mem::transmute([
-        (12.0f64 / 12 as ::core::ffi::c_int as ::core::ffi::c_double
-            + 1.0f64
-                / (2.0f64 * 12 as ::core::ffi::c_int as ::core::ffi::c_double
-                    * 12 as ::core::ffi::c_int as ::core::ffi::c_double))
-            / 0.6931471805599453f64,
-        0 as ::core::ffi::c_int as ::core::ffi::c_double,
-    ])
-};
+
+// Low and high 63-bit limbs of the cumulative distribution thresholds.
+const CDT: &[[i64; 2]; 9] = &[
+    [2200310400551559144, 3327841033070651387],
+    [7912151619254726620, 380075531178589176],
+    [5167367257772081627, 11604843442081400],
+    [5081592746475748971, 90134450315532],
+    [6522074513864805092, 175786317361],
+    [2579734681240182346, 85801740],
+    [8175784047440310133, 10472],
+    [2947787991558061753, 0],
+    [22489665999543, 0],
+];
+
+// Reference coefficients for 2^x on [0, 1], in descending degree order.
+const EXP_COEFFS: &[f64; 10] = &[
+    f64::from_bits(0x3e83_3b70_ffa2_c5d4),
+    f64::from_bits(0x3eb4_a480_fda7_e6e1),
+    f64::from_bits(0x3ef0_1b25_4493_363f),
+    f64::from_bits(0x3f24_2e0e_0aa2_73cc),
+    f64::from_bits(0x3f55_d8a2_334e_d31b),
+    f64::from_bits(0x3f83_b2aa_56db_0f1a),
+    f64::from_bits(0x3fac_6b08_e11f_c57e),
+    f64::from_bits(0x3fce_bfbd_ff55_6072),
+    f64::from_bits(0x3fe6_2e42_fefa_7fe6),
+    1.0,
+];
+
+const K_S1: u64 = 7;
+const K_S2: u64 = 308;
+const K_PHIETA_M: u64 = 1_227_652;
+const K_PHIETA: u64 = 258_812;
+const REJ_MU: f64 = (1.0 + 1.0 / (2.0 * 12.0 * 12.0)) / core::f64::consts::LN_2;
+
+const fn inv_square(k: u64) -> f64 {
+    1.0 / (k * k) as f64
+}
+
 #[inline]
 #[target_feature(enable = "avx2,fma")]
 unsafe fn cdt_sampler(r: &[u8; 64]) -> __m256i {
-    let mut x: __m256i = _mm256_setzero_si256();
-    let mut r1_lt_cdt0: __m256i = _mm256_setzero_si256();
-    let mut r2_lt_cdt1: __m256i = _mm256_setzero_si256();
-    let mut r2_eq_cdt1: __m256i = _mm256_setzero_si256();
-    let mut b: __m256i = _mm256_setzero_si256();
-    let mut i: uint32_t = 0;
+    let mut x = _mm256_setzero_si256();
     // SAFETY: each half of the 64-byte input holds one unaligned SIMD load.
     let r1 = unsafe { _mm256_loadu_si256(r.as_ptr().cast()) };
     let r2 = unsafe { _mm256_loadu_si256(r[32..].as_ptr().cast()) };
-    let r1 = _mm256_and_si256(r1, V_CDT_LOW_MASK);
-    let r2 = _mm256_and_si256(r2, V_CDT_LOW_MASK);
-    i = 0 as uint32_t;
-    while i < 9 as uint32_t {
-        r1_lt_cdt0 = _mm256_sub_epi64(
-            r1,
-            V_CDT[i as usize][0 as ::core::ffi::c_int as usize],
-        );
-        r2_lt_cdt1 = _mm256_sub_epi64(
-            r2,
-            V_CDT[i as usize][1 as ::core::ffi::c_int as usize],
-        );
-        r2_eq_cdt1 = _mm256_cmpeq_epi64(
-            r2,
-            V_CDT[i as usize][1 as ::core::ffi::c_int as usize],
-        );
-        b = _mm256_and_si256(r1_lt_cdt0, r2_eq_cdt1);
-        b = _mm256_or_si256(b, r2_lt_cdt1);
-        b = _mm256_srli_epi64(b, 63 as ::core::ffi::c_int);
-        x = _mm256_add_epi64(x, b);
-        i = i.wrapping_add(1);
+    let mask = _mm256_set1_epi64x(i64::MAX);
+    let r1 = _mm256_and_si256(r1, mask);
+    let r2 = _mm256_and_si256(r2, mask);
+    for &[lo, hi] in CDT {
+        let hi = _mm256_set1_epi64x(hi);
+        let lt_lo = _mm256_sub_epi64(r1, _mm256_set1_epi64x(lo));
+        let lt_hi = _mm256_sub_epi64(r2, hi);
+        let eq_hi = _mm256_cmpeq_epi64(r2, hi);
+        let lt = _mm256_or_si256(_mm256_and_si256(lt_lo, eq_hi), lt_hi);
+        x = _mm256_add_epi64(x, _mm256_srli_epi64(lt, 63));
     }
-    return x;
+    x
 }
+
 #[inline]
 #[target_feature(enable = "avx2,fma")]
 unsafe fn bernoulli_sampler(
@@ -495,7 +95,6 @@ unsafe fn bernoulli_sampler(
     let mut vx: __m256d = _mm256_setzero_pd();
     let mut vx_1: __m256d = _mm256_setzero_pd();
     let mut vx_2: __m256d = _mm256_setzero_pd();
-    let mut vsum: __m256d = _mm256_setzero_pd();
     let mut vt: __m256i = _mm256_setzero_si256();
     let mut k: __m256i = _mm256_setzero_si256();
     let mut vres: __m256i = _mm256_setzero_si256();
@@ -507,75 +106,36 @@ unsafe fn bernoulli_sampler(
     let mut vres_eq_1: __m256i = _mm256_setzero_si256();
     let mut vr_lt_vres_mantissa: __m256i = _mm256_setzero_si256();
     let mut vr_lt_vres_exponent: __m256i = _mm256_setzero_si256();
-    x = _mm256_or_si256(x, _mm256_castpd_si256(V_INT64_DOUBLE));
-    vx = _mm256_sub_pd(_mm256_castsi256_pd(x), V_INT64_DOUBLE);
+    let from_int_bias = _mm256_set1_pd((1u64 << 52) as f64);
+    let to_int_bias = _mm256_set1_pd((3u64 << 51) as f64);
+    x = _mm256_or_si256(x, _mm256_castpd_si256(from_int_bias));
+    vx = _mm256_sub_pd(_mm256_castsi256_pd(x), from_int_bias);
     vx = _mm256_mul_pd(vx, v_k_2_inv);
     vx_1 = _mm256_floor_pd(vx);
-    vx_2 = _mm256_add_pd(vx_1, V_DOUBLE_INT64);
+    vx_2 = _mm256_add_pd(vx_1, to_int_bias);
     vt = _mm256_sub_epi64(
         _mm256_castpd_si256(vx_2),
-        _mm256_castpd_si256(V_DOUBLE_INT64),
+        _mm256_castpd_si256(to_int_bias),
     );
     vt = _mm256_slli_epi64(vt, 52 as ::core::ffi::c_int);
     vx_2 = _mm256_sub_pd(vx, vx_1);
-    vsum = _mm256_fmadd_pd(
-        _mm256_castsi256_pd(EXP_COFF[0 as ::core::ffi::c_int as usize]),
-        vx_2,
-        _mm256_castsi256_pd(EXP_COFF[1 as ::core::ffi::c_int as usize]),
-    );
-    vsum = _mm256_fmadd_pd(
-        vsum,
-        vx_2,
-        _mm256_castsi256_pd(EXP_COFF[2 as ::core::ffi::c_int as usize]),
-    );
-    vsum = _mm256_fmadd_pd(
-        vsum,
-        vx_2,
-        _mm256_castsi256_pd(EXP_COFF[3 as ::core::ffi::c_int as usize]),
-    );
-    vsum = _mm256_fmadd_pd(
-        vsum,
-        vx_2,
-        _mm256_castsi256_pd(EXP_COFF[4 as ::core::ffi::c_int as usize]),
-    );
-    vsum = _mm256_fmadd_pd(
-        vsum,
-        vx_2,
-        _mm256_castsi256_pd(EXP_COFF[5 as ::core::ffi::c_int as usize]),
-    );
-    vsum = _mm256_fmadd_pd(
-        vsum,
-        vx_2,
-        _mm256_castsi256_pd(EXP_COFF[6 as ::core::ffi::c_int as usize]),
-    );
-    vsum = _mm256_fmadd_pd(
-        vsum,
-        vx_2,
-        _mm256_castsi256_pd(EXP_COFF[7 as ::core::ffi::c_int as usize]),
-    );
-    vsum = _mm256_fmadd_pd(
-        vsum,
-        vx_2,
-        _mm256_castsi256_pd(EXP_COFF[8 as ::core::ffi::c_int as usize]),
-    );
-    vsum = _mm256_fmadd_pd(
-        vsum,
-        vx_2,
-        _mm256_castsi256_pd(EXP_COFF[9 as ::core::ffi::c_int as usize]),
-    );
+    let mut vsum = _mm256_set1_pd(EXP_COEFFS[0]);
+    for &coefficient in &EXP_COEFFS[1..] {
+        vsum = _mm256_fmadd_pd(vsum, vx_2, _mm256_set1_pd(coefficient));
+    }
     vres = _mm256_add_epi64(vt, _mm256_castpd_si256(vsum));
-    vres_mantissa = _mm256_and_si256(vres, V_EXP_MANTISSA_MASK);
-    vres_mantissa = _mm256_or_si256(vres_mantissa, V_RES_MANTISSA);
+    vres_mantissa = _mm256_and_si256(vres, _mm256_set1_epi64x((1 << 52) - 1));
+    vres_mantissa = _mm256_or_si256(vres_mantissa, _mm256_set1_epi64x(1 << 52));
     vres_exponent = _mm256_srli_epi64(vres, 52 as ::core::ffi::c_int);
-    vres_exponent = _mm256_add_epi64(vres_exponent, V_RES_EXPONENT);
-    vres_exponent = _mm256_sllv_epi64(V_1, vres_exponent);
+    vres_exponent = _mm256_add_epi64(vres_exponent, _mm256_set1_epi64x(8 * 9 - 53 - 1023 + 1));
+    vres_exponent = _mm256_sllv_epi64(_mm256_set1_epi64x(1), vres_exponent);
     // SAFETY: the first 32 of the 36 input bytes hold the four mantissas.
     vr_mantissa = unsafe { _mm256_loadu_si256(r.as_ptr().cast()) };
     vr_exponent = _mm256_srli_epi64(
         vr_mantissa,
         52 as ::core::ffi::c_int + 1 as ::core::ffi::c_int,
     );
-    vr_mantissa = _mm256_and_si256(vr_mantissa, V_R_MANTISSA_MASK);
+    vr_mantissa = _mm256_and_si256(vr_mantissa, _mm256_set1_epi64x((1 << 53) - 1));
     vr_exponent2 = _mm256_set_epi64x(
         r[35] as ::core::ffi::c_longlong,
         r[34] as ::core::ffi::c_longlong,
@@ -587,7 +147,7 @@ unsafe fn bernoulli_sampler(
         64 as ::core::ffi::c_int - (52 as ::core::ffi::c_int + 1 as ::core::ffi::c_int),
     );
     vr_exponent = _mm256_or_si256(vr_exponent, vr_exponent2);
-    vres_eq_1 = _mm256_cmpeq_epi64(vres, V_DOUBLE_ONE);
+    vres_eq_1 = _mm256_cmpeq_epi64(vres, _mm256_castpd_si256(_mm256_set1_pd(1.0)));
     vr_lt_vres_mantissa = _mm256_sub_epi64(vr_mantissa, vres_mantissa);
     vr_lt_vres_exponent = _mm256_sub_epi64(vr_exponent, vres_exponent);
     k = _mm256_and_si256(vr_lt_vres_mantissa, vr_lt_vres_exponent);
@@ -629,16 +189,16 @@ fn uniform_samples_and_signs<const WIDTH: usize>(
 }
 
 #[target_feature(enable = "avx2,fma")]
-unsafe fn gaussian_sampler<const BYTES: usize, const WIDTH: usize, T>(
+unsafe fn gaussian_sampler<const BYTES: usize, const WIDTH: usize, const K: u64, T>(
     out: &mut [T],
     ctx: &mut Aes256Ctr,
-    k: __m256i,
-    k_2_inv: __m256d,
     uniform_words: usize,
     limit: u64,
     reduce: impl Fn(u64) -> u64,
     cast: impl Fn(u64) -> T,
 ) {
+    let k = _mm256_set1_epi64x(K as i64);
+    let k_2_inv = _mm256_set1_pd(const { -inv_square(K) });
     let mut random = [0; BYTES];
     let mut written = 0;
     while written < out.len() {
@@ -688,10 +248,7 @@ unsafe fn gaussian_sampler<const BYTES: usize, const WIDTH: usize, T>(
 /// The CPU must support AVX2 and FMA.
 #[target_feature(enable = "avx2,fma")]
 pub unsafe fn gaussian_sampler_s1(out: &mut [i16], ctx: &mut Aes256Ctr) {
-    gaussian_sampler::<256, 1, _>(
-        out, ctx, V_K_S1, V_K_S1_2_INV, 34, 252,
-        mod7, |x| x as i16,
-    );
+    gaussian_sampler::<256, 1, K_S1, _>(out, ctx, 34, 252, mod7, |x| x as i16);
 }
 
 /// # Safety
@@ -699,9 +256,13 @@ pub unsafe fn gaussian_sampler_s1(out: &mut [i16], ctx: &mut Aes256Ctr) {
 /// The CPU must support AVX2 and FMA.
 #[target_feature(enable = "avx2,fma")]
 pub unsafe fn gaussian_sampler_s2(out: &mut [i16], ctx: &mut Aes256Ctr) {
-    gaussian_sampler::<256, 3, _>(
-        out, ctx, V_K_S2, V_K_S2_2_INV, 17, 16_777_068,
-        |x| barrett(x, 54471, 24, 308), |x| x as i16,
+    gaussian_sampler::<256, 3, K_S2, _>(
+        out,
+        ctx,
+        17,
+        16_777_068,
+        |x| barrett(x, 54_471, 24, K_S2),
+        |x| x as i16,
     );
 }
 
@@ -710,9 +271,13 @@ pub unsafe fn gaussian_sampler_s2(out: &mut [i16], ctx: &mut Aes256Ctr) {
 /// The CPU must support AVX2 and FMA.
 #[target_feature(enable = "avx2,fma")]
 pub unsafe fn gaussian_sampler_phieta_m(out: &mut [i64], ctx: &mut Aes256Ctr) {
-    gaussian_sampler::<320, 5, _>(
-        out, ctx, V_K_PHIETA_M, V_K_PHIETA_M_2_INV, 15, 1_099_510_911_892,
-        |x| barrett(x, 895621, 40, 1227652), |x| x as i64,
+    gaussian_sampler::<320, 5, K_PHIETA_M, _>(
+        out,
+        ctx,
+        15,
+        1_099_510_911_892,
+        |x| barrett(x, 895_621, 40, K_PHIETA_M),
+        |x| x as i64,
     );
 }
 
@@ -721,9 +286,13 @@ pub unsafe fn gaussian_sampler_phieta_m(out: &mut [i64], ctx: &mut Aes256Ctr) {
 /// The CPU must support AVX2 and FMA.
 #[target_feature(enable = "avx2,fma")]
 pub unsafe fn gaussian_sampler_phieta(out: &mut [i64], ctx: &mut Aes256Ctr) {
-    gaussian_sampler::<320, 5, _>(
-        out, ctx, V_K_PHIETA, V_K_PHIETA_2_INV, 15, 1_099_511_537_224,
-        |x| barrett(x, 4248302, 40, 258812), |x| x as i64,
+    gaussian_sampler::<320, 5, K_PHIETA, _>(
+        out,
+        ctx,
+        15,
+        1_099_511_537_224,
+        |x| barrett(x, 4_248_302, 40, K_PHIETA),
+        |x| x as i64,
     );
 }
 
@@ -733,22 +302,9 @@ unsafe fn rej_bernoulli_sampler(
     r: &[u8; 8],
     v_k_2_inv: __m128d,
 ) -> uint64_t {
-    static EXP_COFF_0: [uint64_t; 10] = [
-        0x3e833b70ffa2c5d4_u64,
-        0x3eb4a480fda7e6e1_u64,
-        0x3ef01b254493363f_u64,
-        0x3f242e0e0aa273cc_u64,
-        0x3f55d8a2334ed31b_u64,
-        0x3f83b2aa56db0f1a_u64,
-        0x3fac6b08e11fc57e_u64,
-        0x3fcebfbdff556072_u64,
-        0x3fe62e42fefa7fe6_u64,
-        0x3ff0000000000000_u64,
-    ];
     let mut vx: __m128d = _mm_setzero_pd();
     let mut vx_1: __m128d = _mm_setzero_pd();
     let mut vx_2: __m128d = _mm_setzero_pd();
-    let mut vsum: __m128d = _mm_setzero_pd();
     let mut vt: __m128i = _mm_setzero_si128();
     let mut vres: __m128i = _mm_setzero_si128();
     let mut res: uint64_t = 0;
@@ -759,101 +315,15 @@ unsafe fn rej_bernoulli_sampler(
     let mut r1: uint64_t = 0;
     vx = _mm_set_sd(x as f64);
     vx = _mm_mul_sd(vx, v_k_2_inv);
-    vx = _mm_sub_sd(vx, REJ_V_MU);
+    vx = _mm_sub_sd(vx, _mm_set_sd(REJ_MU));
     vx_1 = _mm_floor_pd(vx);
     vt = _mm_cvtpd_epi32(vx_1);
     vt = _mm_slli_epi64(vt, 52 as ::core::ffi::c_int);
     vx_2 = _mm_sub_sd(vx, vx_1);
-    vsum = _mm_add_sd(
-        _mm_mul_sd(
-            _mm_castsi128_pd(
-                _mm_set_epi64x(
-                    0,
-                    EXP_COFF_0[0 as ::core::ffi::c_int as usize]
-                        as ::core::ffi::c_longlong,
-                ),
-            ),
-            vx_2,
-        ),
-        _mm_castsi128_pd(
-            _mm_set_epi64x(
-                0,
-                EXP_COFF_0[1 as ::core::ffi::c_int as usize] as ::core::ffi::c_longlong,
-            ),
-        ),
-    );
-    vsum = _mm_add_sd(
-        _mm_mul_sd(vsum, vx_2),
-        _mm_castsi128_pd(
-            _mm_set_epi64x(
-                0,
-                EXP_COFF_0[2 as ::core::ffi::c_int as usize] as ::core::ffi::c_longlong,
-            ),
-        ),
-    );
-    vsum = _mm_add_sd(
-        _mm_mul_sd(vsum, vx_2),
-        _mm_castsi128_pd(
-            _mm_set_epi64x(
-                0,
-                EXP_COFF_0[3 as ::core::ffi::c_int as usize] as ::core::ffi::c_longlong,
-            ),
-        ),
-    );
-    vsum = _mm_add_sd(
-        _mm_mul_sd(vsum, vx_2),
-        _mm_castsi128_pd(
-            _mm_set_epi64x(
-                0,
-                EXP_COFF_0[4 as ::core::ffi::c_int as usize] as ::core::ffi::c_longlong,
-            ),
-        ),
-    );
-    vsum = _mm_add_sd(
-        _mm_mul_sd(vsum, vx_2),
-        _mm_castsi128_pd(
-            _mm_set_epi64x(
-                0,
-                EXP_COFF_0[5 as ::core::ffi::c_int as usize] as ::core::ffi::c_longlong,
-            ),
-        ),
-    );
-    vsum = _mm_add_sd(
-        _mm_mul_sd(vsum, vx_2),
-        _mm_castsi128_pd(
-            _mm_set_epi64x(
-                0,
-                EXP_COFF_0[6 as ::core::ffi::c_int as usize] as ::core::ffi::c_longlong,
-            ),
-        ),
-    );
-    vsum = _mm_add_sd(
-        _mm_mul_sd(vsum, vx_2),
-        _mm_castsi128_pd(
-            _mm_set_epi64x(
-                0,
-                EXP_COFF_0[7 as ::core::ffi::c_int as usize] as ::core::ffi::c_longlong,
-            ),
-        ),
-    );
-    vsum = _mm_add_sd(
-        _mm_mul_sd(vsum, vx_2),
-        _mm_castsi128_pd(
-            _mm_set_epi64x(
-                0,
-                EXP_COFF_0[8 as ::core::ffi::c_int as usize] as ::core::ffi::c_longlong,
-            ),
-        ),
-    );
-    vsum = _mm_add_sd(
-        _mm_mul_sd(vsum, vx_2),
-        _mm_castsi128_pd(
-            _mm_set_epi64x(
-                0,
-                EXP_COFF_0[9 as ::core::ffi::c_int as usize] as ::core::ffi::c_longlong,
-            ),
-        ),
-    );
+    let mut vsum = _mm_set_sd(EXP_COEFFS[0]);
+    for &coefficient in &EXP_COEFFS[1..] {
+        vsum = _mm_add_sd(_mm_mul_sd(vsum, vx_2), _mm_set_sd(coefficient));
+    }
     vres = _mm_add_epi64(vt, _mm_castpd_si128(vsum));
     // SAFETY: this intrinsic writes only the low eight bytes to the u64.
     unsafe { _mm_storel_epi64(core::ptr::from_mut(&mut res).cast(), vres) };
@@ -896,7 +366,7 @@ unsafe fn rej(x: i64, v_k_2_inv: __m128d, ctx: &mut Aes256Ctr) -> u64 {
 /// The CPU must support SSE4.1.
 #[target_feature(enable = "sse4.1")]
 pub unsafe fn rej_phieta_m(x: i64, ctx: &mut Aes256Ctr) -> u64 {
-    rej(x, REJ_V_K_PHIETA_M_2_INV, ctx)
+    rej(x, _mm_set_sd(const { inv_square(K_PHIETA_M) }), ctx)
 }
 
 /// # Safety
@@ -904,7 +374,7 @@ pub unsafe fn rej_phieta_m(x: i64, ctx: &mut Aes256Ctr) -> u64 {
 /// The CPU must support SSE4.1.
 #[target_feature(enable = "sse4.1")]
 pub unsafe fn rej_phieta(x: i64, ctx: &mut Aes256Ctr) -> u64 {
-    rej(x, REJ_V_K_PHIETA_2_INV, ctx)
+    rej(x, _mm_set_sd(const { inv_square(K_PHIETA) }), ctx)
 }
 
 #[cfg(test)]
