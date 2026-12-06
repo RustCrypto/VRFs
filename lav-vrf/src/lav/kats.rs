@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::rand_core::{TryCryptoRng, TryRng, UnwrapErr, utils::next_word_via_fill};
+use crate::rounding::RoundingProof;
 use std::{collections::BTreeMap, fmt::Debug, io::Read, str::FromStr, sync::Arc};
 
 const GAMMA_LEN: usize = 2 * 32;
@@ -78,7 +79,7 @@ impl Kat {
         self.bytes(name).try_into().unwrap()
     }
 
-    fn keypair(&self) -> ProvingKey {
+    fn keypair<P: ParameterSet>(&self) -> ProvingKey<P> {
         let seeds = [self.seed("param_seed"), self.seed("key_seed")].concat();
         let mut rng = KatRng(&seeds);
         let key = ProvingKey::generate_from_rng(&mut UnwrapErr(&mut rng));
@@ -110,7 +111,7 @@ impl Kat {
         );
     }
 
-    fn public_key(&self, pk: &mut VerifyingKey) {
+    fn public_key<P: ParameterSet>(&self, pk: &mut VerifyingKey<P>) {
         self.coefficients("pk.t", pk.t.iter_mut().flat_map(|p| &mut p.poly));
     }
 
@@ -167,22 +168,28 @@ fn aes256ctr_reference_stream() {
     assert_eq!(split, whole);
 }
 
+fn can_evaluate() -> bool {
+    #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+    {
+        is_x86_feature_detected!("avx2")
+            && is_x86_feature_detected!("fma")
+            && is_x86_feature_detected!("sse4.1")
+    }
+    #[cfg(not(any(target_arch = "x86", target_arch = "x86_64")))]
+    {
+        false
+    }
+}
+
 #[test]
 fn evaluate() {
-    #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
-    let supported = is_x86_feature_detected!("avx2")
-        && is_x86_feature_detected!("fma")
-        && is_x86_feature_detected!("sse4.1");
-    #[cfg(not(any(target_arch = "x86", target_arch = "x86_64")))]
-    let supported = false;
-
     for kat in vectors(Mode::Compare) {
-        let key = kat.keypair();
+        let key = kat.keypair::<Lav128>();
         let msg = kat.bytes("msg");
         let seed = kat.seed("eval_seed");
         let mut rng = KatRng(&seed);
         let result = key.prove_with_rng(&mut UnwrapErr(&mut rng), &msg);
-        if supported {
+        if can_evaluate() {
             let (mut value, mut proof) = result.unwrap();
             assert!(rng.0.is_empty());
             kat.output(&mut value, &mut proof);
@@ -197,7 +204,7 @@ fn evaluate() {
 #[test]
 fn keygen() {
     for kat in vectors(Mode::Compare) {
-        let mut key = kat.keypair();
+        let mut key = kat.keypair::<Lav128>();
         kat.public_key(&mut key.verifying_key);
         kat.coefficients("sk.s", key.s.iter_mut().flat_map(|p| &mut p.poly));
 
@@ -219,7 +226,7 @@ fn keygen_propagates_rng_error() {
     for available in [0, 32] {
         let mut rng = KatRng(&[0; 32][..available]);
         assert!(
-            matches!(ProvingKey::<Lav>::try_generate_from_rng(&mut rng), Err(e)
+            matches!(ProvingKey::<Lav128>::try_generate_from_rng(&mut rng), Err(e)
             if e.kind() == std::io::ErrorKind::UnexpectedEof)
         );
     }
@@ -234,12 +241,12 @@ fn verify_reference_proofs() {
         };
         kat.public_key(&mut key);
         let mut output = Output(LanesPlusRq::default(), PhantomData);
-        let mut proof = Proof(RoundingProof::default(), PhantomData);
+        let mut proof = Proof::<Lav128>(RoundingProof::default(), PhantomData);
         proof
             .0
             .pi
             .z
-            .resize(<Lav as ParameterSet>::L::USIZE, LanesPlusRq::default());
+            .resize(<Lav128 as ParameterSet>::L::USIZE, LanesPlusRq::default());
         proof.0.pi.lanes_proof.gamma.resize(GAMMA_LEN, 0);
         kat.output(&mut output, &mut proof);
 
@@ -284,5 +291,65 @@ fn verify_reference_proofs() {
             .gamma
             .extend([last_gamma, last_gamma]);
         assert_eq!(key.verify(&msg, &output, &proof), Err(InvalidProof));
+    }
+}
+
+#[cfg(feature = "experimental-packed")]
+#[test]
+fn packed_reference_proofs() {
+    use crate::Lav128Packed;
+
+    let fixtures: [&[u8]; 3] = [
+        include_bytes!("../../tests/data/packed/0.bin"),
+        include_bytes!("../../tests/data/packed/1.bin"),
+        include_bytes!("../../tests/data/packed/2.bin"),
+    ];
+    for mut kat in vectors(Mode::Load) {
+        let bytes = fixtures[kat.count];
+        let proof = Proof::<Lav128Packed>::from_bytes(bytes).unwrap();
+        let mut value = Output::<Lav128Packed>(LanesPlusRq::default(), PhantomData);
+        kat.coefficients("v", &mut value.0.poly);
+        kat.mode = Mode::Compare;
+
+        let mut key = kat.keypair::<Lav128Packed>();
+        kat.public_key(&mut key.verifying_key);
+        kat.coefficients("sk.s", key.s.iter_mut().flat_map(|p| &mut p.poly));
+        let params = PublicParams::from_seed(&kat.seed("param_seed"));
+        let mut expanded = proof.unpack(&params);
+        kat.output(&mut Output(value.0, PhantomData), &mut expanded);
+        assert_eq!(expanded.pack().as_bytes(), bytes);
+
+        let mut msg = kat.bytes("msg");
+        assert_eq!(key.verifying_key().verify(&msg, &value, &proof), Ok(()));
+        let seed = kat.seed("eval_seed");
+        let mut rng = KatRng(&seed);
+        let result = key.prove_with_rng(&mut UnwrapErr(&mut rng), &msg);
+        if can_evaluate() {
+            let (output, generated) = result.unwrap();
+            assert!(rng.0.is_empty());
+            assert_eq!(output, value);
+            assert_eq!(generated.as_bytes(), bytes);
+        } else {
+            assert!(matches!(result, Err(UnsupportedCpu)));
+            assert_eq!(rng.0, seed);
+        }
+        let mut altered = bytes.to_vec();
+        altered[0] ^= 0x80;
+        let altered = Proof::<Lav128Packed>::from_bytes(&altered).unwrap();
+        assert_eq!(
+            key.verifying_key().verify(&msg, &value, &altered),
+            Err(InvalidProof)
+        );
+        msg.push(0);
+        assert_eq!(
+            key.verifying_key().verify(&msg, &value, &proof),
+            Err(InvalidProof)
+        );
+        msg.pop();
+        value.0.poly[0] ^= 1;
+        assert_eq!(
+            key.verifying_key().verify(&msg, &value, &proof),
+            Err(InvalidProof)
+        );
     }
 }

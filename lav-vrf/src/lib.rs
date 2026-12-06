@@ -4,10 +4,10 @@
 //! randomized [`Proof`]. The corresponding [`VerifyingKey`] checks both.
 //!
 //! ```
-//! use lav_vrf::{Generate, Lav, ProvingKey, rand_core::CryptoRng};
+//! use lav_vrf::{Generate, Lav128, ProvingKey, rand_core::CryptoRng};
 //!
 //! fn example(rng: &mut impl CryptoRng) -> Result<(), Box<dyn std::error::Error>> {
-//!     let key = ProvingKey::<Lav>::generate_from_rng(rng);
+//!     let key = ProvingKey::<Lav128>::generate_from_rng(rng);
 //!     let (output, proof) = key.prove_with_rng(rng, b"message")?;
 //!     key.verifying_key().verify(b"message", &output, &proof)?;
 //!     Ok(())
@@ -23,8 +23,11 @@ mod rounding;
 pub use crypto_common::{Generate, rand_core};
 pub use lav::{
     lav::{Output, Proof, ProvingKey, VerifyingKey},
-    params::{Lav, ParameterSet, PublicParams},
+    params::{Lav128, ParameterSet, PublicParams},
 };
+
+#[cfg(feature = "experimental-packed")]
+pub use lav::params::Lav128Packed;
 
 /// A proof failed verification for the supplied message, output, and key.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

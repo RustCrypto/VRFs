@@ -208,8 +208,8 @@ fn set_ulp_prime(
     }
     u[..32].copy_from_slice(&f.poly);
 }
-const PHIETA_M_SIGMA_6: u64 = 6_256_029;
-const PHIETA_SIGMA_6: u64 = 1_318_888;
+pub(crate) const PHIETA_M_SIGMA_6: u64 = 6_256_029;
+pub(crate) const PHIETA_SIGMA_6: u64 = 1_318_888;
 /// Requires AVX2, FMA, and SSE4.1.
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 #[target_feature(enable = "avx2,fma,sse4.1")]

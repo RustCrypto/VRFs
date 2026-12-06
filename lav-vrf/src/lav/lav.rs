@@ -1,10 +1,13 @@
 use super::{
     lav_sampler::{lav_sampler_g_crt, lav_sampler_ternary_1d},
-    params::{Expanded, Lav, ParameterSet, PublicParams},
+    params::{Expanded, Lav128, ParameterSet, PublicParams},
 };
 use crate::{Generate, InvalidProof, UnsupportedCpu};
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
-use crate::{lanes_plus::lanes_plus_rq::lanes_plus_rq_crt_inner_product_nomodq, rounding::r_prove};
+use crate::{
+    lanes_plus::lanes_plus_rq::lanes_plus_rq_crt_inner_product_nomodq,
+    rounding::{RoundingProof, r_prove},
+};
 use crate::{
     lanes_plus::{
         lanes_plus::LanesPlusRho,
@@ -16,9 +19,9 @@ use crate::{
         },
     },
     prg::aes256ctr::Aes256Ctr,
-    rounding::{RoundingProof, RoundingUlp, r_ver},
+    rounding::{RoundingUlp, r_ver},
 };
-use core::marker::PhantomData;
+use core::{borrow::Borrow, marker::PhantomData};
 use crypto_common::{
     array::{Array, ArraySize},
     rand_core::{CryptoRng, TryCryptoRng},
@@ -26,7 +29,7 @@ use crypto_common::{
 };
 
 /// A LaV proving key and its corresponding verifying key.
-pub struct ProvingKey<P: ParameterSet = Lav> {
+pub struct ProvingKey<P: ParameterSet = Lav128> {
     s: Array<LanesPlusRq, P::L>,
     verifying_key: VerifyingKey<P>,
 }
@@ -81,14 +84,14 @@ impl<P: ParameterSet> Generate for ProvingKey<P> {
 
 /// A LaV verifying key, including its public parameters.
 #[derive(Clone)]
-pub struct VerifyingKey<P: ParameterSet = Lav> {
+pub struct VerifyingKey<P: ParameterSet = Lav128> {
     params: PublicParams<P>,
     t: Array<LanesPlusRq, P::N>,
 }
 
 /// The deterministic VRF value for a key and message.
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub struct Output<P: ParameterSet = Lav>(LanesPlusRq, PhantomData<P>);
+pub struct Output<P: ParameterSet = Lav128>(LanesPlusRq, PhantomData<P>);
 
 impl<P: ParameterSet> Output<P> {
     /// Return the 32 coefficients of the rounded VRF value in reference order.
@@ -99,7 +102,7 @@ impl<P: ParameterSet> Output<P> {
 
 /// A randomized proof that a VRF output is correct for a key and message.
 #[derive(Clone)]
-pub struct Proof<P: ParameterSet = Lav>(RoundingProof, PhantomData<P>);
+pub struct Proof<P: ParameterSet = Lav128>(P::Repr, PhantomData<P>);
 
 fn to_crt_ntt<L: ArraySize>(out: &mut Array<LanesPlusRqCrt, L>, input: &Array<LanesPlusRq, L>) {
     for (dst, src) in out.iter_mut().zip(input) {
@@ -215,7 +218,7 @@ pub(super) fn lav_eval_avx2<P: ParameterSet>(
             }
         }
         if reject >> 63 == 0 {
-            return (Output(v, PhantomData), Proof(sigma, PhantomData));
+            return (Output(v, PhantomData), Proof(sigma.into(), PhantomData));
         }
     }
 }
@@ -237,19 +240,15 @@ impl<P: ParameterSet> VerifyingKey<P> {
         proof: &Proof<P>,
     ) -> Result<(), InvalidProof> {
         let pp = &self.params.0;
-        let z = proof
-            .0
-            .pi
-            .z
-            .as_slice()
-            .try_into()
-            .map_err(|_| InvalidProof)?;
+        let expanded = P::expand(&proof.0, &pp.pp_prime);
+        let proof = expanded.borrow();
+        let z = proof.pi.z.as_slice().try_into().map_err(|_| InvalidProof)?;
         let mut b = Array::<_, P::L>::default();
         lav_sampler_g_crt(&mut b, msg);
         let mut q0t_ntt = Array::default();
         public_key_ntt(&mut q0t_ntt, self);
         let mut w2 = Array::default();
-        compute_w2(&mut w2, pp, z, &proof.0.pi.c, &q0t_ntt);
+        compute_w2(&mut w2, pp, z, &proof.pi.c, &q0t_ntt);
 
         let ulp = RoundingUlp {
             B_crt: &b,
@@ -263,7 +262,7 @@ impl<P: ParameterSet> VerifyingKey<P> {
                 }
             },
         };
-        match r_ver(&pp.pp_prime, &ulp, &proof.0, Some(&rho)) {
+        match r_ver(&pp.pp_prime, &ulp, proof, Some(&rho)) {
             1 => Ok(()),
             _ => Err(InvalidProof),
         }
@@ -273,3 +272,7 @@ impl<P: ParameterSet> VerifyingKey<P> {
 #[cfg(test)]
 #[path = "kats.rs"]
 mod kats;
+
+#[cfg(feature = "experimental-packed")]
+#[path = "packed.rs"]
+mod packed;
