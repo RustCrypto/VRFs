@@ -42,7 +42,7 @@ returns `Err(UnsupportedCpu)` if a required feature is unavailable.
 
 ## Minimum Supported Rust Version
 
-This crate requires Rust 1.85 or newer.
+This crate requires Rust 1.87 or newer.
 
 ## License
 
@@ -71,6 +71,6 @@ dual licensed as above, without any additional terms or conditions.
 [build-image]: https://github.com/RustCrypto/VRFs/actions/workflows/lav-vrf.yml/badge.svg
 [build-link]: https://github.com/RustCrypto/VRFs/actions/workflows/lav-vrf.yml
 [license-image]: https://img.shields.io/crates/l/lav-vrf.svg
-[msrv-image]: https://img.shields.io/badge/rustc-1.85+-blue.svg
+[msrv-image]: https://img.shields.io/badge/rustc-1.87+-blue.svg
 [chat-image]: https://img.shields.io/badge/zulip-join_chat-blue.svg
 [chat-link]: https://rustcrypto.zulipchat.com/

@@ -131,11 +131,10 @@ pub fn lanes_gen(out: &mut LANES_PP, ctx: &mut aes256ctr_ctx) {
         lanes_sampler_rqhat_1d(&mut row[16..], ctx);
     }
 }
-/// # Safety
-///
-/// The CPU must support AVX2 and FMA.
+/// Requires AVX2 and FMA.
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
-pub unsafe fn lanes_com(
+#[target_feature(enable = "avx2,fma")]
+pub fn lanes_com(
     pub_0: &mut LANES_COM_PUB,
     sec: &mut LANES_COM_SEC,
     pp: &LANES_PP,
@@ -150,8 +149,7 @@ pub unsafe fn lanes_com(
         < (6 as ::core::ffi::c_int + 7 as ::core::ffi::c_int + 6 as ::core::ffi::c_int
             + 3 as ::core::ffi::c_int) as size_t
     {
-        // SAFETY: the caller guarantees AVX2 and FMA.
-        unsafe { gaussian_sampler_s1(&mut sec.r[i].poly, ctx) };
+        gaussian_sampler_s1(&mut sec.r[i].poly, ctx);
         j = 0 as size_t;
         while j < 128 as size_t {
             r_ntt[i as usize].poly[j as usize] = con_add(
@@ -198,11 +196,10 @@ pub unsafe fn lanes_com(
         i = i.wrapping_add(1);
     }
 }
-/// # Safety
-///
-/// The CPU must support AVX2 and FMA.
+/// Requires AVX2 and FMA.
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
-pub unsafe fn lanes_prove(
+#[target_feature(enable = "avx2,fma")]
+pub fn lanes_prove(
     out: &mut LANES_PROOF,
     pp: &LANES_PP,
     lanes_mp_prove: fn(LANES_MP_PROOF<'_>, LANES_MP_PROVE_IN<'_>),
@@ -251,8 +248,7 @@ pub unsafe fn lanes_prove(
         < (6 as ::core::ffi::c_int + 7 as ::core::ffi::c_int + 6 as ::core::ffi::c_int
             + 3 as ::core::ffi::c_int) as size_t
     {
-        // SAFETY: the caller guarantees AVX2 and FMA.
-        unsafe { gaussian_sampler_s2(&mut y[i].poly, ctx) };
+        gaussian_sampler_s2(&mut y[i].poly, ctx);
         j = 0 as size_t;
         while j < 128 as size_t {
             y_ntt[i as usize].poly[j as usize] = con_add(

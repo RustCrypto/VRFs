@@ -2,14 +2,19 @@
 
 use lav_vrf::{
     lav::lav::{
-        LANES_PLUS_Rq, LAV_PK, LAV_PP, LAV_SK, LAV_VRF, lav_keygen, lav_paramgen, lav_verify,
+        LANES_PLUS_Rq, LANES_PLUS_Rq_CRT, LANES_PP, LANES_Rqhat, LAV_PK, LAV_PP, LAV_SK, LAV_VRF,
+        lav_keygen, lav_paramgen, lav_verify,
     },
     prg::aes256ctr::Aes256Ctr,
 };
-use std::{collections::BTreeMap, fmt::Debug, mem, str::FromStr};
+use std::{collections::BTreeMap, fmt::Debug, slice, str::FromStr};
 
 const LAV_L: usize = 40;
+const LAV_N: usize = 48;
 const GAMMA_LEN: usize = 2 * 32;
+const EMPTY_PK: LAV_PK = LAV_PK {
+    t: [LANES_PLUS_Rq { poly: [0; 32] }; LAV_N],
+};
 
 #[derive(Clone, Copy)]
 enum Mode {
@@ -64,20 +69,30 @@ impl Kat {
         Aes256Ctr::new(&seed, 0)
     }
 
-    fn parameters(&self) -> Box<LAV_PP> {
-        let mut pp = Box::<LAV_PP>::new_uninit();
-        // Match the reference driver's zero-initialized parameter storage, on the heap.
-        let mut pp = unsafe {
-            pp.as_mut_ptr().write_bytes(0, 1);
-            pp.assume_init()
+    fn parameters(&self) -> Box<[LAV_PP]> {
+        const POLY: LANES_Rqhat = LANES_Rqhat { poly: [0; 128] };
+        const CRT: LANES_PLUS_Rq_CRT = LANES_PLUS_Rq_CRT {
+            poly_q0: [0; 32],
+            poly_p: [0; 32],
         };
-        lav_paramgen(&mut pp, &mut self.rng("param_seed"));
+        static EMPTY: LAV_PP = LAV_PP {
+            pp_prime: LANES_PP {
+                B0: [[POLY; 22]; 7],
+                b: [[POLY; 22]; 9],
+            },
+            A_crt: [[CRT; LAV_L]; LAV_N],
+        };
+        // Copy directly to the heap without a full parameter set on the test thread's stack.
+        let mut pp = Box::<[LAV_PP]>::from(slice::from_ref(&EMPTY));
+        lav_paramgen(&mut pp[0], &mut self.rng("param_seed"));
         pp
     }
 
     fn keypair(&self, pp: &LAV_PP) -> (LAV_PK, LAV_SK) {
-        let mut pk = unsafe { mem::zeroed() };
-        let mut sk = unsafe { mem::zeroed() };
+        let mut pk = EMPTY_PK;
+        let mut sk = LAV_SK {
+            s: [LANES_PLUS_Rq::default(); LAV_L],
+        };
         lav_keygen(&mut pk, &mut sk, pp, &mut self.rng("key_seed"));
         (pk, sk)
     }
@@ -175,11 +190,11 @@ fn evaluate() {
     out.v.poly.fill(-1);
     out.sigma.pi.lanes_proof.gamma.push(-1);
     for kat in vectors(Mode::Compare) {
-        let pp = kat.parameters();
+        let pp = &kat.parameters()[0];
         let msg = kat.bytes("msg");
-        let (pk, sk) = kat.keypair(&pp);
+        let (pk, sk) = kat.keypair(pp);
         let mut rng = kat.rng("eval_seed");
-        let result = lav_eval(&mut out, &pp, &pk, &sk, &msg, &mut rng);
+        let result = lav_eval(&mut out, pp, &pk, &sk, &msg, &mut rng);
         if supported {
             result.unwrap();
             kat.output(&mut out);
@@ -199,7 +214,7 @@ fn evaluate() {
 #[test]
 fn keygen() {
     for kat in vectors(Mode::Compare) {
-        let (mut pk, mut sk) = kat.keypair(&kat.parameters());
+        let (mut pk, mut sk) = kat.keypair(&kat.parameters()[0]);
         kat.public_key(&mut pk);
         kat.coefficients("sk.s", sk.s.iter_mut().flat_map(|p| &mut p.poly));
     }
@@ -208,15 +223,15 @@ fn keygen() {
 #[test]
 fn verify_reference_proofs() {
     for kat in vectors(Mode::Load) {
-        let pp = kat.parameters();
-        let mut pk: LAV_PK = unsafe { mem::zeroed() };
+        let pp = &kat.parameters()[0];
+        let mut pk = EMPTY_PK;
         kat.public_key(&mut pk);
         let mut out = LAV_VRF::default();
         out.sigma.pi.z.resize(LAV_L, LANES_PLUS_Rq::default());
         out.sigma.pi.lanes_proof.gamma.resize(GAMMA_LEN, 0);
         kat.output(&mut out);
 
-        let verify_proof = |msg: &[u8], out: &LAV_VRF| lav_verify(&pp, &pk, msg, out);
+        let verify_proof = |msg: &[u8], out: &LAV_VRF| lav_verify(pp, &pk, msg, out);
         let verify = |name: &str, msg: &[u8], out: &LAV_VRF| {
             let expected = kat.fields[name].parse::<i32>().unwrap();
             let actual = verify_proof(msg, out);
