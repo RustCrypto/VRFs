@@ -7,14 +7,14 @@ use super::{
     },
     lanes_sampler::lanes_sampler_rqhat_1d,
 };
-#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+#[cfg(any(target_arch = "x86", target_arch = "x86_64", target_arch = "aarch64"))]
 use super::{
     lanes_mp::{LanesMpProof, LanesMpProverInput},
     lanes_rqhat::{lanes_r_add_assign, lanes_r_pspm},
     lanes_sampler::{lanes_sampler_c, lanes_sampler_rqhat},
 };
-#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
-use crate::prg::gaussian_avx::{gaussian_sampler_s1, gaussian_sampler_s2};
+#[cfg(any(target_arch = "x86", target_arch = "x86_64", target_arch = "aarch64"))]
+use crate::prg::gaussian::{gaussian_sampler_s1, gaussian_sampler_s2};
 
 pub use super::{
     lanes_mp::LanesMpVerifierInput,
@@ -33,7 +33,7 @@ pub struct LanesPublicCommitment {
     pub t0: [LanesRqhat; 7],
     pub t: [LanesRqhat; 6],
 }
-#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+#[cfg(any(target_arch = "x86", target_arch = "x86_64", target_arch = "aarch64"))]
 #[derive(Copy, Clone)]
 #[repr(C)]
 pub struct LanesSecretCommitment {
@@ -119,8 +119,11 @@ pub fn lanes_gen(out: &mut LanesPublicParams, ctx: &mut Aes256Ctr) {
     }
 }
 /// Requires AVX2 and FMA.
-#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
-#[target_feature(enable = "avx2,fma")]
+#[cfg(any(target_arch = "x86", target_arch = "x86_64", target_arch = "aarch64"))]
+#[cfg_attr(
+    any(target_arch = "x86", target_arch = "x86_64"),
+    target_feature(enable = "avx2,fma")
+)]
 pub fn lanes_com(
     pub_0: &mut LanesPublicCommitment,
     sec: &mut LanesSecretCommitment,
@@ -169,8 +172,11 @@ pub fn lanes_com(
     }
 }
 /// Requires AVX2 and FMA.
-#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
-#[target_feature(enable = "avx2,fma")]
+#[cfg(any(target_arch = "x86", target_arch = "x86_64", target_arch = "aarch64"))]
+#[cfg_attr(
+    any(target_arch = "x86", target_arch = "x86_64"),
+    target_feature(enable = "avx2,fma")
+)]
 pub fn lanes_prove(
     out: &mut LanesProof,
     pp: &LanesPublicParams,

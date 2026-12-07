@@ -1,4 +1,4 @@
-use super::lav::lav_eval_avx2;
+use super::lav::lav_eval;
 use crate::{
     Generate, Output, ParameterSet, Proof, ProvingKey, UnsupportedCpu, prg::aes256ctr::Aes256Ctr,
 };
@@ -17,6 +17,6 @@ pub(super) fn prove_with_rng<P: ParameterSet, R: CryptoRng + ?Sized>(
 
     let mut ctx = Aes256Ctr::new(&<[u8; 32]>::generate_from_rng(rng), 0);
     #[expect(unsafe_code)]
-    // SAFETY: the check above covers every target feature of `lav_eval_avx2`.
-    Ok(unsafe { lav_eval_avx2(key, msg, &mut ctx) })
+    // SAFETY: the check above covers every target feature of `lav_eval`.
+    Ok(unsafe { lav_eval(key, msg, &mut ctx) })
 }

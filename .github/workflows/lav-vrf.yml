@@ -58,7 +58,6 @@ jobs:
           - aarch64-unknown-linux-gnu
           - x86_64-pc-windows-msvc
         include:
-          # TODO: run the evaluation KATs here when AArch64 has Gaussian sampling.
           - target: aarch64-unknown-linux-gnu
             runner: ubuntu-24.04-arm
           - target: x86_64-pc-windows-msvc
