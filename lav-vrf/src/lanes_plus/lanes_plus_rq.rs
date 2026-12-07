@@ -11,7 +11,7 @@ pub struct LanesPlusRqCrt {
     pub poly_q0: [i32; 32],
     pub poly_p: [i64; 32],
 }
-const LANES_PLUS_P: u64 = 2_281_701_377;
+pub(crate) const LANES_PLUS_P: u64 = 2_281_701_377;
 const LANES_PLUS_Q: u64 = LANES_PLUS_Q0 * LANES_PLUS_P;
 #[inline]
 fn con_sub(x: u64, q: u64) -> u64 {
