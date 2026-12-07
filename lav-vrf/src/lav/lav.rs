@@ -261,7 +261,7 @@ fn compute_w2<P: ParameterSet>(
 pub(super) fn lav_eval<P: ParameterSet>(
     sk: &ProvingKey<P>,
     msg: &[u8],
-    ctx: &mut Aes256Ctr,
+    seed: &[u8; 32],
 ) -> (Output<P>, Proof<P>) {
     let pk = sk.verifying_key();
     let pp = &pk.params.0;
@@ -278,6 +278,8 @@ pub(super) fn lav_eval<P: ParameterSet>(
 
     let ulp = RoundingUlp { B_crt: &b, v: &v };
     let rho = LanesPlusRho {
+        #[cfg(feature = "hazmat")]
+        statement: P::COMPACT.then(|| crate::hazmat::statement(pk.params.seed(), &pk.t, &v, msg)),
         rho_len: 2 * P::N::USIZE * 32,
         callback: &|bytes, y| eval_callback(bytes, pp, y),
     };
@@ -285,8 +287,15 @@ pub(super) fn lav_eval<P: ParameterSet>(
     public_key_ntt(&mut q0t_ntt, pk);
     let mut w2 = Array::default();
     let mut sigma = RoundingProof::default();
+    #[cfg(feature = "hazmat")]
+    let compact_seed = rho.statement.map(|s| crate::hazmat::coins(seed, &s));
+    #[cfg(feature = "hazmat")]
+    let seed = compact_seed.as_ref().unwrap_or(seed);
+    let mut ctx = Aes256Ctr::new(seed, 0);
     loop {
-        r_prove(&mut sigma, &pp.pp_prime, &ulp, &sk.s, ctx, Some(&rho));
+        if !r_prove(&mut sigma, &pp.pp_prime, &ulp, &sk.s, &mut ctx, Some(&rho)) {
+            continue;
+        }
         let z = sigma.pi.z.as_slice().try_into().expect("prover dimension");
         compute_w2(&mut w2, pp, z, &sigma.pi.c, &q0t_ntt);
 
@@ -401,6 +410,8 @@ impl<P: ParameterSet> VerifyingKey<P> {
             v: &output.0,
         };
         let rho = LanesPlusRho {
+            #[cfg(feature = "hazmat")]
+            statement: P::COMPACT.then(|| crate::hazmat::statement(self.params.seed(), &self.t, &output.0, msg)),
             rho_len: 2 * P::N::USIZE * 32,
             callback: &|out, _| {
                 for (bytes, poly) in out.chunks_exact_mut(2 * 32).zip(&w2) {

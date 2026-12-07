@@ -33,3 +33,8 @@ nonce `0x0123456789abcdef`. Each LaV squeeze block holds four AES blocks.
 ```sh
 cargo test -p lav-vrf
 ```
+
+`compact/{0,1,2}.bin` are RustCrypto regression vectors for the `hazmat`
+profile. They use the setup seeds, key seeds, messages, evaluation seeds, and
+expected VRF values in `lav-kats.rsp`. The Rust prover produces the proof bytes.
+See the [protocol notes](../../COMPACT.md#reproduce-the-results).

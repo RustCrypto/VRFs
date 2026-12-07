@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - Proof generation on AArch64, using a portable Gaussian sampler that matches
   the AVX2 sampler bit for bit
+- Opt-in `hazmat::Lav128Compact` proof-size experiment
 
 ## 0.1.0 (2026-12-06)
 Initial release

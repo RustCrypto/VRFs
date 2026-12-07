@@ -36,12 +36,12 @@ fn verifier_rejects_inconsistent_dimensions() {
     let verify = |u: &[i64], start, end| {
         lanes_ver(
             pp,
-            |_| panic!("invalid dimensions reached the proof callback"),
             &LanesUlp { A: &rows, u },
             &commitment,
             &proof,
             start,
             end,
+            &super::lanes::InnerTranscript::Reference,
         )
     };
     assert_eq!(verify(&[], 0, 0), 0);

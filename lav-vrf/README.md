@@ -54,6 +54,12 @@ string. The three C reference proofs pack to 16,693, 16,676, and 16,680 bytes.
 RustCrypto defines this wire format. The paper's 10.27 KB estimate assumes
 additional commitment compression. See the [format and KAT provenance][packed].
 
+The separate `hazmat` feature adds `hazmat::Lav128Compact`. It derives the
+inner challenges from the transcript, rounds the top commitment, and sends
+hints in place of seven response polynomials. The same three inputs give
+11,430, 11,423, and 11,447-byte proofs. This is a RustCrypto proof-size
+experiment with unknown security. Use disposable keys. [Protocol and vectors][compact]
+
 ## Usage
 
 `Lav128` selects the parameters used by the reference implementation. Generate a
@@ -81,7 +87,7 @@ also enables `ProvingKey::<Lav128>::generate()` using the operating system RNG.
 ## Status
 
 This crate is an experimental [C2Rust] translation of
-[Raymond K. Zhao's C implementation][reference]. Both profiles accept inner
+[Raymond K. Zhao's C implementation][reference]. `Lav128` and `Lav128Packed` accept inner
 LANES challenges supplied by the prover. The paper derives verifier challenges
 from the transcript using Fiat–Shamir. Soundness against untrusted provers
 has not been established for the implemented transcript. [Paper, §2.1][paper] ·
@@ -117,6 +123,7 @@ dual licensed as above, without any additional terms or conditions.
 [reference]: https://gitlab.com/raykzhao/lav/-/tree/6d8a10c51cbedddbc315409a2308d48d874519cd
 [parameters]: https://opencryptology.org/2022/141/versions/20240114T061334Z.pdf#page=32
 [packed]: https://github.com/RustCrypto/VRFs/blob/master/lav-vrf/PACKED.md
+[compact]: https://github.com/RustCrypto/VRFs/blob/master/lav-vrf/COMPACT.md
 [lav-header]: https://gitlab.com/raykzhao/lav/-/blob/6d8a10c51cbedddbc315409a2308d48d874519cd/lav/lav.h#L7-25
 [lav-bound]: https://gitlab.com/raykzhao/lav/-/blob/6d8a10c51cbedddbc315409a2308d48d874519cd/lav/lav.c#L103
 [ring-header]: https://gitlab.com/raykzhao/lav/-/blob/6d8a10c51cbedddbc315409a2308d48d874519cd/lanes_plus/lanes_plus_rq.h#L7-11

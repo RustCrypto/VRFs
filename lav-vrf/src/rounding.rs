@@ -16,7 +16,6 @@ use crate::{
     },
 };
 use crate::{
-    lanes::lanes_mp::lanes_mp_ver,
     lanes_plus::{
         lanes_plus::{lanes_plus_gen, lanes_plus_ver},
         lanes_plus_rq::lanes_plus_rounding_mulq0_to_crt,
@@ -151,7 +150,7 @@ pub fn r_prove(
     s: &[LanesPlusRq],
     ctx: &mut Aes256Ctr,
     rho: Option<&LanesPlusRho<'_>>,
-) {
+) -> bool {
     let mut e: LanesPlusRq = LanesPlusRq { poly: [0; 32] };
     let mut e_crt: LanesPlusRqCrt = LanesPlusRqCrt {
         poly_q0: [0; 32],
@@ -193,6 +192,9 @@ pub fn r_prove(
         u: LanesPlusRq { poly: [0; 32] },
     };
     lanes_plus_com(&mut out.t, &mut lanes_plus_com_sec, pp, ctx);
+    #[cfg(feature = "hazmat")]
+    let low = rho.and_then(|r| r.statement.as_ref())
+        .map(|_| crate::hazmat::split_commitment(&mut out.t.t0));
     let lanes_plus_ulp = LanesPlusUlp {
         A_crt: ulp.B_crt,
         B_crt: &neg_identity_crt,
@@ -203,7 +205,9 @@ pub fn r_prove(
     lanes_plus_prove(
         &mut out.pi, pp, lanes_mp_prove, &lanes_plus_ulp, &out.t, &lanes_plus_com_sec,
         ctx, rho,
-    );
+        #[cfg(feature = "hazmat")]
+        low.as_ref(),
+    )
 }
 pub fn r_ver(
     pp: &RoundingPublicParams,
@@ -232,7 +236,7 @@ pub fn r_ver(
         G1: &identity,
         G2: &gadget,
     };
-    lanes_plus_ver(pp, lanes_mp_ver, &lanes_plus_ulp, &in_0.t, &in_0.pi, rho)
+    lanes_plus_ver(pp, &lanes_plus_ulp, &in_0.t, &in_0.pi, rho)
 }
 
 #[cfg(all(

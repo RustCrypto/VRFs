@@ -6,15 +6,13 @@ use super::lanes_rqhat::{
     lanes_rqhat_mul, lanes_rqhat_sub,
 };
 #[cfg(any(target_arch = "x86", target_arch = "x86_64", target_arch = "aarch64"))]
-use super::{lanes_rqhat::lanes_rqhat_modqhat, lanes_sampler::lanes_sampler_rqhat_1d};
-#[cfg(any(target_arch = "x86", target_arch = "x86_64", target_arch = "aarch64"))]
-use crate::prg::aes256ctr::Aes256Ctr;
+use super::lanes_rqhat::lanes_rqhat_modqhat;
 
 #[cfg(any(target_arch = "x86", target_arch = "x86_64", target_arch = "aarch64"))]
 #[expect(non_snake_case, reason = "tN names the proof component in the reference vectors")]
 pub struct LanesMpProof<'a> {
     pub tN: &'a mut [LanesRqhat; 2],
-    pub alpha: &'a mut [LanesRqhat; 6],
+    pub alpha: &'a [LanesRqhat; 6],
     pub v: &'a mut LanesRqhat,
 }
 #[cfg(any(target_arch = "x86", target_arch = "x86_64", target_arch = "aarch64"))]
@@ -24,7 +22,6 @@ pub struct LanesMpProverInput<'a> {
     pub m_alpha2: usize,
     pub b: &'a [[LanesRqhat; 22]; 9],
     pub r_ntt: &'a [LanesRqhat; 22],
-    pub ctx: &'a mut Aes256Ctr,
     pub y_ntt: &'a [LanesRqhat; 22],
     pub b_y: &'a [LanesRqhat; 6],
 }
@@ -34,17 +31,12 @@ pub struct LanesMpVerifierInput<'a> {
     pub t: &'a [LanesRqhat; 6],
     pub tN: &'a [LanesRqhat; 2],
     pub alpha: &'a [LanesRqhat; 6],
-    pub v: &'a LanesRqhat,
     pub m_alpha1: usize,
     pub m_alpha2: usize,
     pub c_ntt: &'a LanesRqhat,
     pub z_ntt: &'a [LanesRqhat; 22],
     pub b: &'a [[LanesRqhat; 22]; 9],
     pub b_z: &'a [LanesRqhat; 6],
-}
-#[inline]
-fn check_rqhat_equal(a: &LanesRqhat, b: &LanesRqhat) -> i32 {
-    i32::from(a.poly == b.poly)
 }
 #[inline]
 fn lanes_plantard(
@@ -78,7 +70,6 @@ pub fn lanes_mp_prove(out: LanesMpProof<'_>, input: LanesMpProverInput<'_>) {
     assert!(input.m_alpha1 <= input.m_alpha2 && input.m_alpha2 <= out.alpha.len());
     let mut alpha_b_y: [LanesRqhat; 6] = [LanesRqhat { poly: [0; 128] }; 6];
     let mut alpha_b_y_2: [LanesRqhat; 6] = [LanesRqhat { poly: [0; 128] }; 6];
-    lanes_sampler_rqhat_1d(&mut out.alpha[..input.m_alpha2 - input.m_alpha1], input.ctx);
     out.tN[0] = lanes_rqhat_inner_product_nomodqhat_b(&input.b[7], input.r_ntt, 7);
     for i in input.m_alpha1..input.m_alpha2 {
         alpha_b_y[i] = lanes_rqhat_mul(&out.alpha[i - input.m_alpha1], &input.b_y[i]);
@@ -152,10 +143,7 @@ pub fn lanes_mp_prove(out: LanesMpProof<'_>, input: LanesMpProverInput<'_>) {
     }
     lanes_rqhat_modqhat(out.v);
 }
-pub fn lanes_mp_ver(input: &LanesMpVerifierInput<'_>) -> ::core::ffi::c_int {
-    if input.m_alpha1 > input.m_alpha2 || input.m_alpha2 > input.alpha.len() {
-        return 0;
-    }
+pub fn lanes_mp_open(input: &LanesMpVerifierInput<'_>) -> LanesRqhat {
     let f = lanes_rqhat_inner_product_nomodqhat_b(&input.b[8], input.z_ntt, 8);
     let buf = lanes_rqhat_mul(input.c_ntt, &input.tN[1]);
     let f = lanes_rqhat_sub(&f, &buf);
@@ -179,8 +167,5 @@ pub fn lanes_mp_ver(input: &LanesMpVerifierInput<'_>) -> ::core::ffi::c_int {
                 .wrapping_sub(buf.poly[i as usize] as u64),
         ) as i64;
     }
-    if check_rqhat_equal(&f_sum, input.v) == 0 {
-        return 0 as ::core::ffi::c_int;
-    }
-    return 1 as ::core::ffi::c_int;
+    f_sum
 }

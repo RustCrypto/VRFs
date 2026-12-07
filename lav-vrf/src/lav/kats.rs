@@ -512,3 +512,115 @@ fn offline_packed_verification_without_proving_key() {
         assert_eq!(other_vk.verify(&msg, &out, &proof), Err(InvalidProof));
     }
 }
+
+#[cfg(feature = "hazmat")]
+#[test]
+fn compact_proofs() {
+    use crate::{hazmat::Lav128Compact, lav::params::sealed::Sealed};
+    let fixtures: [&[u8]; 3] = [
+        include_bytes!("../../tests/data/compact/0.bin"),
+        include_bytes!("../../tests/data/compact/1.bin"),
+        include_bytes!("../../tests/data/compact/2.bin"),
+    ];
+    for kat in vectors(Mode::Load) {
+        // Reconstruct the verifier inputs from the public coefficients in the C vectors.
+        let params = PublicParams::<Lav128Compact>::from_seed(&kat.seed("param_seed"));
+        let mut t = Array::<[i64; 32], <Lav128Compact as ParameterSet>::N>::default();
+        kat.coefficients("pk.t", t.iter_mut().flatten());
+        let vk = VerifyingKey::from_coefficients(&params, &t).unwrap();
+        let mut coefficients = [0; 32];
+        kat.coefficients("v", &mut coefficients);
+        let value = Output::from_coefficients(&coefficients).unwrap();
+        let mut msg = kat.bytes("msg");
+        let bytes = fixtures[kat.count];
+        let proof = Proof::<Lav128Compact>::try_from(bytes).unwrap();
+        assert_eq!(vk.verify(&msg, &value, &proof), Ok(()));
+
+        // These edits preserve the wire grammar and exercise the verifier.
+        let expanded = Lav128Compact::expand(&proof.0, &params.0.pp_prime);
+        for edit in 0..6 {
+            let mut raw = expanded.borrow().clone();
+            let inner = &mut raw.pi.lanes_proof;
+            match edit {
+                0 => inner.tN[0].poly[0] ^= 1,
+                1 => inner.tN[2].poly[0] ^= 1,
+                2 => inner.h.poly[1] ^= 1,
+                3 => inner.z[7].poly[0] ^= 1,
+                4 => inner.z[21].poly[127] = i16::MAX,
+                _ => {
+                    let i = (0..7 * 128).find(|&i| !inner.compact.hints.get(i)).unwrap();
+                    inner.compact.hints.set(i);
+                }
+            }
+            let edited = Proof::<Lav128Compact>(raw.into(), PhantomData);
+            assert_eq!(
+                vk.verify(&msg, &value, &edited),
+                Err(InvalidProof),
+                "edit {edit}"
+            );
+        }
+
+        let key = ProvingKey::from_seed(&params, &kat.seed("key_seed"));
+        assert_eq!(key.verifying_key(), &vk);
+        let seed = kat.seed("eval_seed");
+        let mut rng = KatRng(&seed);
+        let result = key.prove_with_rng(&mut UnwrapErr(&mut rng), &msg);
+        if can_evaluate() {
+            let (v, generated) = result.unwrap();
+            assert!(rng.0.is_empty());
+            assert_eq!(v, value);
+            assert_eq!(generated.as_ref(), bytes);
+        } else {
+            assert!(matches!(result, Err(UnsupportedCpu)));
+            assert_eq!(rng.0, seed);
+        }
+
+        let mut changed = bytes.to_vec();
+        changed[5] ^= 1; // First byte of the final Fiat–Shamir seed.
+        let changed = Proof::<Lav128Compact>::try_from(changed.as_slice()).unwrap();
+        assert_eq!(vk.verify(&msg, &value, &changed), Err(InvalidProof));
+        msg.push(0);
+        assert_eq!(vk.verify(&msg, &value, &proof), Err(InvalidProof));
+        msg.pop();
+        let mut changed = value.to_bytes();
+        changed[0] ^= 1;
+        let changed = Output::from_bytes(&changed).unwrap();
+        assert_eq!(vk.verify(&msg, &changed, &proof), Err(InvalidProof));
+        let other = ProvingKey::from_seed(vk.public_params(), &[0; 32]);
+        assert_eq!(
+            other.verifying_key().verify(&msg, &value, &proof),
+            Err(InvalidProof)
+        );
+        let params = PublicParams::from_seed(&[0x5a; 32]);
+        let other = VerifyingKey::from_bytes(&params, &vk.to_bytes()).unwrap();
+        assert_ne!(vk, other);
+        assert_eq!(other.verify(&msg, &value, &proof), Err(InvalidProof));
+    }
+}
+
+#[cfg(feature = "hazmat")]
+#[test]
+#[ignore = "reproducible proof-size experiment, requires a supported prover CPU"]
+fn measure_compact_proofs() {
+    use crate::{Lav128Packed, hazmat::Lav128Compact};
+
+    assert!(can_evaluate());
+    let kat = vectors(Mode::Load).remove(0);
+    let packed = kat.keypair::<Lav128Packed>();
+    let compact = kat.keypair::<Lav128Compact>();
+    println!("sample packed_bytes compact_bytes");
+    for i in 0..32u8 {
+        let msg = [b"LaV proof-size experiment".as_slice(), &[i]].concat();
+        let seed = [i; 32]; // Public test coins.
+        let (v, p) = packed
+            .prove_with_rng(&mut UnwrapErr(KatRng(&seed)), &msg)
+            .unwrap();
+        let (w, q) = compact
+            .prove_with_rng(&mut UnwrapErr(KatRng(&seed)), &msg)
+            .unwrap();
+        assert_eq!(v.as_coefficients(), w.as_coefficients());
+        assert_eq!(packed.verifying_key().verify(&msg, &v, &p), Ok(()));
+        assert_eq!(compact.verifying_key().verify(&msg, &w, &q), Ok(()));
+        println!("{i} {} {}", p.as_bytes().len(), q.as_ref().len());
+    }
+}
