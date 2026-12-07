@@ -21,10 +21,56 @@ use crate::{
 };
 use shake::{ExtendableOutput, Shake256, Update};
 
-/// The reference LaV dimensions with RustCrypto's experimental compressed opening.
+/// A highly experimental variant of [`Lav128Packed`](crate::Lav128Packed) with proofs of about 11.4 kB.
 ///
-/// The `128` identifies the source parameter set. The security level of this
-/// construction is unknown. The proof format can change between crate releases.
+/// On the three C reference test inputs, the Rust prover produces proofs of
+/// 11,423–11,447 bytes, about 31% smaller than the 16,676–16,693 bytes for
+/// `Lav128Packed`. Both profiles use the same setup, key derivation, and VRF
+/// output function. The `hazmat` feature enables the compact proof protocol.
+/// Generating a compact proof requires the proving key and fresh randomness.
+///
+/// **Security is unknown. Use disposable keys only.** The `128` identifies the
+/// source LaV parameter set. At these compression parameters the norm bound in
+/// the published binding argument exceeds the ring modulus. Zero knowledge with
+/// the reference sampler is also an open question. The wire format may change
+/// between releases.
+///
+/// # How the proof gets smaller
+///
+/// - **Fiat–Shamir challenges.** The proof carries one 32-byte final transcript
+///   digest. The verifier re-derives the challenges for both inner LANES rounds
+///   and reconstructs the two inner polynomials `v` and `v′` from the verification
+///   equations.
+/// - **Power-of-two rounding.** Before computing the outer challenge, the prover
+///   rounds the coefficients of the seven top commitment polynomials. The encoding
+///   drops 13 low bits per coefficient.
+/// - **Compressed openings.** The identity block in the commitment matrix lets
+///   the prover send 15 of the 22 inner response polynomials. Sparse hints let
+///   the verifier recover the high parts of the seven first-round masks.
+///
+/// # Papers
+///
+/// - Esgin, Nguyen, and Seiler. *Practical Exact Proofs from Lattices: New
+///   Techniques to Exploit Fully-Splitting Rings*. Figure 3 and §4.2 describe
+///   the inner protocol and its Fiat–Shamir proof encoding. [ePrint 2020/518][ens20]
+/// - Esgin, Steinfeld, Liu, and Ruj. *Efficient Hybrid Exact/Relaxed Lattice
+///   Proofs and Applications to Rounding and VRFs*. Equation (12) estimates
+///   proof size from the response entropy. Section 6.5 assumes `D = 13` and
+///   estimates 10.27 KB for LaV. [ePrint 2022/141][lav-paper]
+/// - Lyubashevsky, Nguyen, and Seiler. *Shorter Lattice-Based Zero-Knowledge
+///   Proofs via One-Time Commitments*. Appendix B describes the compressed
+///   opening and hints in Figures 5–6 and the parameter bounds in §B.4.
+///   [ePrint 2020/1448][lns21]
+///
+/// See RustCrypto's [protocol notes] for the concrete transcript, hint bounds,
+/// wire format, and test vectors.
+///
+/// [ens20]: https://eprint.iacr.org/2020/518.pdf#page=19
+/// [lav-paper]: https://opencryptology.org/2022/141/versions/20240114T061334Z.pdf#page=34
+/// [lns21]: https://eprint.iacr.org/2020/1448.pdf#page=24
+/// [protocol notes]: https://github.com/RustCrypto/VRFs/blob/b0cba0eb593ee1327ea25b9d00509c862bee9e43/lav-vrf/COMPACT.md
+///
+/// # Example
 ///
 /// ```
 /// use lav_vrf::{Generate, Proof, ProvingKey, hazmat::Lav128Compact, rand_core::CryptoRng};
