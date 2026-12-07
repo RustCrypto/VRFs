@@ -3,6 +3,12 @@
 //! A [`ProvingKey`] evaluates a message to a deterministic [`Output`] and a
 //! randomized [`Proof`]. The corresponding [`VerifyingKey`] checks both.
 //!
+//! Both proof profiles are experimental. The inner LANES verifier accepts
+//! prover-supplied challenges. See the [security status] before using proofs
+//! from untrusted provers.
+//!
+//! [security status]: https://github.com/RustCrypto/VRFs/tree/master/lav-vrf#status
+//!
 //! ```
 //! use lav_vrf::{Generate, Lav128, ProvingKey, rand_core::CryptoRng};
 //!

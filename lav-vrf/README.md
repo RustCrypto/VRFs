@@ -33,8 +33,7 @@ VRFs*][paper] by Muhammed F. Esgin, Ron Steinfeld, Dongxi Liu, and Sushmita Ruj
 at `6d8a10c`][reference]. Section 6.5 of Esgin et al., ePrint 2022/141
 (September 1, 2023 revision), explains the choices. The C files pin the
 exact primes and bounds used for interoperability. The name refers to the paper's
-security parameter λ = 128. The original name `Lav` remains an alias for
-`Lav128`. [Paper, §6.5][parameters]
+security parameter λ = 128. [Paper, §6.5][parameters]
 
 | Component | Reference parameters | C source |
 | --- | --- | --- |
@@ -82,7 +81,11 @@ also enables `ProvingKey::<Lav128>::generate()` using the operating system RNG.
 ## Status
 
 This crate is an experimental [C2Rust] translation of
-[Raymond K. Zhao's C implementation][reference].
+[Raymond K. Zhao's C implementation][reference]. Both profiles accept inner
+LANES challenges supplied by the prover. The paper derives verifier challenges
+from the transcript using Fiat–Shamir. Soundness against untrusted provers
+has not been established for the implemented transcript. [Paper, §2.1][paper] ·
+[Reference transcript][packed]
 
 The [known-answer tests][kats] check key generation and proof verification
 against the C implementation on 32-bit x86, x86-64, and AArch64. Proof generation

@@ -1,6 +1,6 @@
 [package]
 name = "lav-vrf"
-version = "0.0.1"
+version = "0.1.0"
 authors = ["RustCrypto Developers"]
 edition = "2024"
 rust-version = "1.87"
