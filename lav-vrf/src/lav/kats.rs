@@ -79,6 +79,14 @@ impl Kat {
         self.bytes(name).try_into().unwrap()
     }
 
+    // The C driver prints decimal coefficients in reference order.
+    fn coefficient_bytes(&self, name: &str) -> Vec<u8> {
+        self.fields[name]
+            .split_ascii_whitespace()
+            .flat_map(|word| word.parse::<u32>().unwrap().to_le_bytes())
+            .collect()
+    }
+
     fn keypair<P: ParameterSet>(&self) -> ProvingKey<P> {
         let seeds = [self.seed("param_seed"), self.seed("key_seed")].concat();
         let mut rng = KatRng(&seeds);
@@ -311,8 +319,9 @@ fn packed_reference_proofs() {
     for mut kat in vectors(Mode::Load) {
         let bytes = fixtures[kat.count];
         let proof = Proof::<Lav128Packed>::from_bytes(bytes).unwrap();
-        let mut value = Output::<Lav128Packed>(LanesPlusRq::default(), PhantomData);
-        kat.coefficients("v", &mut value.0.poly);
+        let mut coefficients = [0; 32];
+        kat.coefficients("v", &mut coefficients);
+        let mut value = Output::<Lav128Packed>::from_coefficients(&coefficients).unwrap();
         kat.mode = Mode::Compare;
 
         let mut key = kat.keypair::<Lav128Packed>();
@@ -325,6 +334,11 @@ fn packed_reference_proofs() {
 
         let mut msg = kat.bytes("msg");
         assert_eq!(key.verifying_key().verify(&msg, &value, &proof), Ok(()));
+        let other = ProvingKey::from_seed(key.verifying_key().public_params(), &[9; 32]);
+        assert_eq!(
+            other.verifying_key().verify(&msg, &value, &proof),
+            Err(InvalidProof)
+        );
         let seed = kat.seed("eval_seed");
         let mut rng = KatRng(&seed);
         let result = key.prove_with_rng(&mut UnwrapErr(&mut rng), &msg);
@@ -371,6 +385,7 @@ fn serialization_roundtrips_and_rejects_invalid_encodings() {
 
         let bytes = vk.to_bytes();
         assert_eq!(bytes.len(), VerifyingKey::<Lav128>::BYTE_LEN);
+        assert_eq!(bytes, kat.coefficient_bytes("pk.t"));
         let decoded = VerifyingKey::from_bytes(&params, &bytes).unwrap();
         assert_eq!(decoded, vk);
 
@@ -381,6 +396,7 @@ fn serialization_roundtrips_and_rejects_invalid_encodings() {
         let mut output = Output::<Lav128>(LanesPlusRq::default(), PhantomData);
         kat.coefficients("v", &mut output.0.poly);
         let out_bytes = output.to_bytes();
+        assert_eq!(out_bytes.as_slice(), kat.coefficient_bytes("v"));
         assert_eq!(Output::<Lav128>::from_bytes(&out_bytes).unwrap(), output);
         assert_eq!(
             Output::<Lav128>::from_coefficients(output.as_coefficients()).unwrap(),
@@ -442,17 +458,20 @@ fn serialization_roundtrips_and_rejects_invalid_encodings() {
     let mut bad_out = [0u8; Output::<Lav128>::BYTE_LEN];
     bad_out[..4].copy_from_slice(&(LANES_PLUS_P as u32).to_le_bytes());
     assert_eq!(Output::<Lav128>::from_bytes(&bad_out), Err(InvalidEncoding));
-    let mut bad_out_coeff = [0i64; 32];
-    bad_out_coeff[31] = -1;
-    assert_eq!(
-        Output::<Lav128>::from_coefficients(&bad_out_coeff),
-        Err(InvalidEncoding)
-    );
-    bad_out_coeff[31] = LANES_PLUS_P as i64;
-    assert_eq!(
-        Output::<Lav128>::from_coefficients(&bad_out_coeff),
-        Err(InvalidEncoding)
-    );
+    let mut coefficients = [0; 32];
+    coefficients[0] = 1 << 31;
+    coefficients[31] = LANES_PLUS_P as i64 - 1;
+    let value = Output::<Lav128>::from_coefficients(&coefficients).unwrap();
+    assert_eq!(value.as_coefficients(), &coefficients);
+    assert_eq!(Output::from_bytes(&value.to_bytes()), Ok(value));
+
+    for invalid in [i64::MIN, -1, LANES_PLUS_P as i64, i64::MAX] {
+        coefficients[31] = invalid;
+        assert_eq!(
+            Output::<Lav128>::from_coefficients(&coefficients),
+            Err(InvalidEncoding)
+        );
+    }
 }
 
 #[cfg(feature = "experimental-packed")]
@@ -467,16 +486,8 @@ fn offline_packed_verification_without_proving_key() {
     ];
     for kat in vectors(Mode::Load) {
         let params = PublicParams::<Lav128Packed>::from_seed(&kat.seed("param_seed"));
-        let mut expected_vk = VerifyingKey {
-            params: params.clone(),
-            t: Array::default(),
-        };
-        kat.public_key(&mut expected_vk);
-        let vk_bytes = expected_vk.to_bytes();
-
-        let mut expected_out = Output::<Lav128Packed>(LanesPlusRq::default(), PhantomData);
-        kat.coefficients("v", &mut expected_out.0.poly);
-        let out_bytes = expected_out.to_bytes();
+        let vk_bytes = kat.coefficient_bytes("pk.t");
+        let out_bytes = kat.coefficient_bytes("v");
 
         // Offline verifier path: no ProvingKey is ever constructed.
         let vk = VerifyingKey::from_bytes(&params, &vk_bytes).unwrap();
@@ -494,10 +505,10 @@ fn offline_packed_verification_without_proving_key() {
         let wrong_out = Output::from_bytes(&wrong_out_bytes).unwrap();
         assert_eq!(vk.verify(&msg, &wrong_out, &proof), Err(InvalidProof));
 
-        let other_vk = params
-            .generate_key_from_rng(&mut UnwrapErr(KatRng(&[9u8; 32])))
-            .verifying_key()
-            .clone();
+        // The same key bytes under a different setup identify a different key.
+        let other_params = PublicParams::from_seed(&[0x5a; 32]);
+        let other_vk = VerifyingKey::from_bytes(&other_params, &vk_bytes).unwrap();
+        assert_ne!(vk, other_vk);
         assert_eq!(other_vk.verify(&msg, &out, &proof), Err(InvalidProof));
     }
 }

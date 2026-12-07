@@ -154,9 +154,10 @@ impl<P: ParameterSet> Output<P> {
     }
 
     /// Construct an [`Output`] from 32 canonical coefficients in reference order.
+    /// Use [`VerifyingKey::verify`] to authenticate the value for a message and proof.
     ///
     /// # Errors
-    /// Returns [`InvalidEncoding`] if any coefficient is negative or `>= LANES_PLUS_P`.
+    /// Returns [`InvalidEncoding`] if any coefficient is outside `0..2_281_701_377`.
     pub fn from_coefficients(coeffs: &[i64; 32]) -> Result<Self, InvalidEncoding> {
         check_canonical_poly(coeffs)?;
         Ok(Self(LanesPlusRq { poly: *coeffs }, PhantomData))
@@ -323,7 +324,7 @@ impl<P: ParameterSet> VerifyingKey<P> {
     ///
     /// # Errors
     /// Returns [`InvalidEncoding`] if `coeffs.len() != P::N` or any coefficient is
-    /// negative or `>= LANES_PLUS_P`.
+    /// outside `0..2_281_701_377`.
     pub fn from_coefficients(
         params: &PublicParams<P>,
         coeffs: &[[i64; 32]],
@@ -344,6 +345,7 @@ impl<P: ParameterSet> VerifyingKey<P> {
 
     /// Encode the rounded public key `t` as `P::N * 32 * 4` bytes of little-endian
     /// canonical `u32` coefficients in reference order.
+    /// The [public setup seed][PublicParams::seed] is supplied separately.
     pub fn to_bytes(&self) -> Vec<u8> {
         let mut bytes = vec![0u8; Self::BYTE_LEN];
         for (dst, poly) in bytes.chunks_exact_mut(POLY_BYTES).zip(&self.t) {
