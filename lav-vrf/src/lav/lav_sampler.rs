@@ -33,13 +33,16 @@ pub fn lav_sampler_rq_crt_1d(out: &mut [LanesPlusRqCrt], ctx: &mut Aes256Ctr) {
 }
 
 #[inline]
-fn mod3(a: u16) -> u16 {
+pub(crate) fn mod3(a: u16) -> u16 {
     let c = a.wrapping_mul(21846);
     (((c >> 8) + 1) * 3) >> 8
 }
 
 pub fn lav_sampler_ternary_1d(out: &mut [LanesPlusRq], ctx: &mut Aes256Ctr) {
-    let mut read = aes_reader(ctx);
+    sample_ternary(out, aes_reader(ctx));
+}
+
+pub(crate) fn sample_ternary(out: &mut [LanesPlusRq], mut read: impl FnMut(&mut [u8])) {
     for poly in out {
         for coeff in &mut poly.poly {
             let x = sample_below::<1>(&mut read, 255);

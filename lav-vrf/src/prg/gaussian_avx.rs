@@ -1,8 +1,9 @@
 use super::{
     aes256ctr::Aes256Ctr,
     gaussian::{
-        CDT, EXP_COEFFS, K_PHIETA, K_PHIETA_M, K_S1, K_S2, REJ_MU, accept, barrett, inv_square,
-        mod7, rej_bernoulli_compare, uniform_samples_and_signs,
+        CDT, EXP_COEFFS, K_PHIETA, K_PHIETA_M, K_S1, K_S2, REJ_MU, S2_UNIFORM_LIMIT,
+        S2_UNIFORM_WORDS, accept, barrett, inv_square, mod7, reduce_s2, rej_bernoulli_compare,
+        uniform_samples_and_signs,
     },
 };
 
@@ -41,7 +42,7 @@ fn low_u64(v: __m128i) -> u64 {
 
 #[inline]
 #[target_feature(enable = "avx2")]
-fn to_words(v: __m256i) -> [u64; 4] {
+pub(super) fn to_words(v: __m256i) -> [u64; 4] {
     let lo = _mm256_extracti128_si256::<0>(v);
     let hi = _mm256_extracti128_si256::<1>(v);
     [
@@ -54,7 +55,7 @@ fn to_words(v: __m256i) -> [u64; 4] {
 
 #[inline]
 #[target_feature(enable = "avx2,fma")]
-fn cdt_sampler(r: &[u8; 64]) -> __m256i {
+pub(super) fn cdt_sampler(r: &[u8; 64]) -> __m256i {
     let mut x = _mm256_setzero_si256();
     let r1 = load_le(r.first_chunk().unwrap());
     let r2 = load_le(r.last_chunk().unwrap());
@@ -177,9 +178,9 @@ pub fn gaussian_sampler_s2(out: &mut [i16], ctx: &mut Aes256Ctr) {
     gaussian_sampler::<256, 3, K_S2, _>(
         out,
         ctx,
-        17,
-        16_777_068,
-        |x| barrett(x, 54_471, 24, K_S2),
+        S2_UNIFORM_WORDS,
+        S2_UNIFORM_LIMIT,
+        reduce_s2,
         |x| x as i16,
     );
 }
@@ -261,7 +262,7 @@ pub(super) fn bernoulli_lanes(x: [u64; 4], r: &[u8; 36], k_2_inv: f64) -> [u64; 
 }
 
 /// Scalar view of [`rej_bernoulli_sampler`] for comparison with the portable backend.
-#[cfg(test)]
+#[cfg(any(test, all(lav_checkct, target_arch = "x86_64")))]
 #[target_feature(enable = "sse4.1")]
 pub(super) fn rej_bernoulli(x: i64, r: &[u8; 8], k_2_inv: f64) -> u64 {
     rej_bernoulli_sampler(x, r, _mm_set_sd(k_2_inv))

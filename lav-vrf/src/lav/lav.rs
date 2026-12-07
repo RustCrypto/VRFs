@@ -22,6 +22,7 @@ use crate::{
     prg::aes256ctr::Aes256Ctr,
     rounding::{RoundingUlp, r_ver},
 };
+use alloc::{vec, vec::Vec};
 use core::{borrow::Borrow, marker::PhantomData};
 use crypto_common::{
     array::{Array, ArraySize},

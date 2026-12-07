@@ -12,7 +12,7 @@ use crypto_common::{
     rand_core::{CryptoRng, TryCryptoRng},
     typenum::{U40, U48},
 };
-use std::sync::Arc;
+use alloc::{boxed::Box, sync::Arc, vec};
 
 pub(super) mod sealed {
     use super::*;

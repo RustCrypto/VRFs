@@ -17,10 +17,18 @@
 use super::{
     aes256ctr::Aes256Ctr,
     gaussian::{
-        CDT, EXP_COEFFS, K_PHIETA, K_PHIETA_M, K_S1, K_S2, REJ_MU, accept, barrett, inv_square,
-        mod7, rej_bernoulli_compare, uniform_samples_and_signs,
+        CDT, EXP_COEFFS, K_PHIETA, K_PHIETA_M, K_S1, K_S2, REJ_MU, S2_UNIFORM_LIMIT,
+        S2_UNIFORM_WORDS, accept, barrett, inv_square, mod7, reduce_s2, rej_bernoulli_compare,
+        uniform_samples_and_signs,
     },
 };
+
+// The pinned checkct toolchain exposes the same floor and fused multiply-add
+// implementations in core that the hosted f64 methods call.
+#[cfg(lav_checkct)]
+use core::f64::math;
+#[cfg(not(lav_checkct))]
+use core::primitive::f64 as math;
 
 type U64x4 = [u64; 4];
 
@@ -59,7 +67,7 @@ fn load_le(bytes: &[u8; 32]) -> U64x4 {
 }
 
 #[inline]
-fn cdt_sampler(r: &[u8; 64]) -> U64x4 {
+pub(super) fn cdt_sampler(r: &[u8; 64]) -> U64x4 {
     let r1 = load_le(r.first_chunk().unwrap());
     let r2 = load_le(r.last_chunk().unwrap());
     core::array::from_fn(|i| {
@@ -84,7 +92,7 @@ fn bernoulli_sampler(x: U64x4, r: &[u8; 36], k_2_inv: f64) -> U64x4 {
     core::array::from_fn(|i| {
         let vx = f64::from_bits(x[i] | from_int_bias.to_bits()) - from_int_bias;
         let vx = vx * k_2_inv;
-        let vx_1 = vx.floor();
+        let vx_1 = math::floor(vx);
         let vt = (vx_1 + to_int_bias)
             .to_bits()
             .wrapping_sub(to_int_bias.to_bits())
@@ -92,7 +100,7 @@ fn bernoulli_sampler(x: U64x4, r: &[u8; 36], k_2_inv: f64) -> U64x4 {
         let vx_2 = vx - vx_1;
         let mut sum = EXP_COEFFS[0];
         for &coefficient in &EXP_COEFFS[1..] {
-            sum = sum.mul_add(vx_2, coefficient);
+            sum = math::mul_add(sum, vx_2, coefficient);
         }
         let res = vt.wrapping_add(sum.to_bits());
         let res_mantissa = res & ((1 << 52) - 1) | 1 << 52;
@@ -150,9 +158,9 @@ pub fn gaussian_sampler_s2(out: &mut [i16], ctx: &mut Aes256Ctr) {
     gaussian_sampler::<256, 3, K_S2, _>(
         out,
         ctx,
-        17,
-        16_777_068,
-        |x| barrett(x, 54_471, 24, K_S2),
+        S2_UNIFORM_WORDS,
+        S2_UNIFORM_LIMIT,
+        reduce_s2,
         |x| x as i16,
     );
 }
@@ -180,9 +188,9 @@ pub fn gaussian_sampler_phieta(out: &mut [i64], ctx: &mut Aes256Ctr) {
 }
 
 #[inline]
-fn rej_bernoulli_sampler(x: i64, r: &[u8; 8], k_2_inv: f64) -> u64 {
+pub(super) fn rej_bernoulli_sampler(x: i64, r: &[u8; 8], k_2_inv: f64) -> u64 {
     let vx = x as f64 * k_2_inv - REJ_MU;
-    let vx_1 = vx.floor();
+    let vx_1 = math::floor(vx);
     let vt = u64::from(cvt_i32(vx_1)) << 52;
     let vx_2 = vx - vx_1;
     let mut sum = EXP_COEFFS[0];
