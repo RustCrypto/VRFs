@@ -241,13 +241,13 @@ fn mul_4(a: &[i64; 4], b: &[i64; 4], zeta: u64, subtract: bool) -> [i64; 4] {
 
     // Each high coefficient is at most 3q. For a twiddle w < q, the
     // Plantard bound holds since 3q² + 2^32*q < 2^64. Folding first
-    // leaves four sums of at most 4q for the Barrett reduction.
+    // leaves four sums of at most 4q, within the range of reduce_coeff.
     let (low, high) = product.split_at_mut(4);
     for (lo, hi) in low.iter_mut().zip(high) {
         let folded = modqhat_plantard_const(*hi, zeta);
         *lo += if subtract { QHAT - folded } else { folded };
     }
-    core::array::from_fn(|i| i64::from(FqHat::barrett_reduce(product[i])))
+    core::array::from_fn(|i| reduce_coeff(product[i]) as i64)
 }
 
 pub fn mul(a: &Poly, b: &Poly) -> Poly {
