@@ -1,4 +1,9 @@
-use super::QHAT;
+use module_lattice::{Field, define_field};
+
+define_field!(FqHat, u32, u64, u128, 67_112_897);
+
+/// Modulus of the LANES polynomial ring.
+pub(crate) const QHAT: u64 = FqHat::QL;
 
 #[derive(Copy, Clone)]
 #[repr(C)]
@@ -223,256 +228,36 @@ pub fn intt(a: &mut Poly) {
         ) as i64;
     }
 }
+
+/// Multiply one NTT block modulo X^4 - zeta or X^4 + zeta.
 #[inline]
-fn mul_4_plus(
-    out: &mut [i64; 4],
-    a: &[i64; 4],
-    b: &[i64; 4],
-    zeta: u64,
-) {
-    out[0] = reduce_coeff(
-        modqhat_plantard(
-                a[0] as u64,
-                b[0] as u64,
-            )
-            .wrapping_add(
-                modqhat_plantard_const(
-                    reduce_coeff(
-                        modqhat_plantard(
-                                a[1] as u64,
-                                b[3] as u64,
-                            )
-                            .wrapping_add(
-                                modqhat_plantard(
-                                    a[2] as u64,
-                                    b[2] as u64,
-                                ),
-                            )
-                            .wrapping_add(
-                                modqhat_plantard(
-                                    a[3] as u64,
-                                    b[1] as u64,
-                                ),
-                            ),
-                    ),
-                    zeta,
-                ),
-            ),
-    ) as i64;
-    out[1] = reduce_coeff(
-        modqhat_plantard(
-                a[0] as u64,
-                b[1] as u64,
-            )
-            .wrapping_add(
-                modqhat_plantard(
-                    a[1] as u64,
-                    b[0] as u64,
-                ),
-            )
-            .wrapping_add(
-                modqhat_plantard_const(
-                    reduce_coeff(
-                        modqhat_plantard(
-                                a[2] as u64,
-                                b[3] as u64,
-                            )
-                            .wrapping_add(
-                                modqhat_plantard(
-                                    a[3] as u64,
-                                    b[2] as u64,
-                                ),
-                            ),
-                    ),
-                    zeta,
-                ),
-            ),
-    ) as i64;
-    out[2] = reduce_coeff(
-        modqhat_plantard(
-                a[0] as u64,
-                b[2] as u64,
-            )
-            .wrapping_add(
-                modqhat_plantard(
-                    a[1] as u64,
-                    b[1] as u64,
-                ),
-            )
-            .wrapping_add(
-                modqhat_plantard(
-                    a[2] as u64,
-                    b[0] as u64,
-                ),
-            )
-            .wrapping_add(
-                modqhat_plantard_const(
-                    modqhat_plantard(
-                        a[3] as u64,
-                        b[3] as u64,
-                    ),
-                    zeta,
-                ),
-            ),
-    ) as i64;
-    out[3] = reduce_coeff(
-        modqhat_plantard(
-                a[0] as u64,
-                b[3] as u64,
-            )
-            .wrapping_add(
-                modqhat_plantard(
-                    a[1] as u64,
-                    b[2] as u64,
-                ),
-            )
-            .wrapping_add(
-                modqhat_plantard(
-                    a[2] as u64,
-                    b[1] as u64,
-                ),
-            )
-            .wrapping_add(
-                modqhat_plantard(
-                    a[3] as u64,
-                    b[0] as u64,
-                ),
-            ),
-    ) as i64;
+fn mul_4(a: &[i64; 4], b: &[i64; 4], zeta: u64, subtract: bool) -> [i64; 4] {
+    let mut product = [0u64; 7];
+    for (i, &x) in a.iter().enumerate() {
+        for (j, &y) in b.iter().enumerate() {
+            product[i + j] += modqhat_plantard(x as u64, y as u64);
+        }
+    }
+
+    // Each high coefficient is at most 3q. For a twiddle w < q, the
+    // Plantard bound holds since 3q² + 2^32*q < 2^64. Folding first
+    // leaves four sums of at most 4q for the Barrett reduction.
+    let (low, high) = product.split_at_mut(4);
+    for (lo, hi) in low.iter_mut().zip(high) {
+        let folded = modqhat_plantard_const(*hi, zeta);
+        *lo += if subtract { QHAT - folded } else { folded };
+    }
+    core::array::from_fn(|i| i64::from(FqHat::barrett_reduce(product[i])))
 }
-#[inline]
-fn mul_4_minus(
-    out: &mut [i64; 4],
-    a: &[i64; 4],
-    b: &[i64; 4],
-    zeta: u64,
-) {
-    out[0] = reduce_coeff(
-        modqhat_plantard(
-                a[0] as u64,
-                b[0] as u64,
-            )
-            .wrapping_add(QHAT)
-            .wrapping_sub(
-                modqhat_plantard_const(
-                    reduce_coeff(
-                        modqhat_plantard(
-                                a[1] as u64,
-                                b[3] as u64,
-                            )
-                            .wrapping_add(
-                                modqhat_plantard(
-                                    a[2] as u64,
-                                    b[2] as u64,
-                                ),
-                            )
-                            .wrapping_add(
-                                modqhat_plantard(
-                                    a[3] as u64,
-                                    b[1] as u64,
-                                ),
-                            ),
-                    ),
-                    zeta,
-                ),
-            ),
-    ) as i64;
-    out[1] = reduce_coeff(
-        modqhat_plantard(
-                a[0] as u64,
-                b[1] as u64,
-            )
-            .wrapping_add(
-                modqhat_plantard(
-                    a[1] as u64,
-                    b[0] as u64,
-                ),
-            )
-            .wrapping_add(QHAT)
-            .wrapping_sub(
-                modqhat_plantard_const(
-                    reduce_coeff(
-                        modqhat_plantard(
-                                a[2] as u64,
-                                b[3] as u64,
-                            )
-                            .wrapping_add(
-                                modqhat_plantard(
-                                    a[3] as u64,
-                                    b[2] as u64,
-                                ),
-                            ),
-                    ),
-                    zeta,
-                ),
-            ),
-    ) as i64;
-    out[2] = reduce_coeff(
-        modqhat_plantard(
-                a[0] as u64,
-                b[2] as u64,
-            )
-            .wrapping_add(
-                modqhat_plantard(
-                    a[1] as u64,
-                    b[1] as u64,
-                ),
-            )
-            .wrapping_add(
-                modqhat_plantard(
-                    a[2] as u64,
-                    b[0] as u64,
-                ),
-            )
-            .wrapping_add(QHAT)
-            .wrapping_sub(
-                modqhat_plantard_const(
-                    modqhat_plantard(
-                        a[3] as u64,
-                        b[3] as u64,
-                    ),
-                    zeta,
-                ),
-            ),
-    ) as i64;
-    out[3] = reduce_coeff(
-        modqhat_plantard(
-                a[0] as u64,
-                b[3] as u64,
-            )
-            .wrapping_add(
-                modqhat_plantard(
-                    a[1] as u64,
-                    b[2] as u64,
-                ),
-            )
-            .wrapping_add(
-                modqhat_plantard(
-                    a[2] as u64,
-                    b[1] as u64,
-                ),
-            )
-            .wrapping_add(
-                modqhat_plantard(
-                    a[3] as u64,
-                    b[0] as u64,
-                ),
-            ),
-    ) as i64;
-}
+
 pub fn mul(a: &Poly, b: &Poly) -> Poly {
     let mut out = Poly::default();
     for (i, dst) in out.poly.chunks_exact_mut(SUBRING_SIZE).enumerate() {
         let offset = SUBRING_SIZE * i;
         let a = a.poly[offset..].first_chunk().unwrap();
         let b = b.poly[offset..].first_chunk().unwrap();
-        let dst = dst.first_chunk_mut().unwrap();
         let zeta = ZETA_RQHAT[16 + i / 2];
-        if i % 2 == 0 {
-            mul_4_plus(dst, a, b, zeta);
-        } else {
-            mul_4_minus(dst, a, b, zeta);
-        }
+        dst.copy_from_slice(&mul_4(a, b, zeta, i % 2 != 0));
     }
     out
 }

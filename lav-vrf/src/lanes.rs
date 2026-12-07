@@ -12,8 +12,7 @@ use crate::prg::Aes256Ctr;
 use crate::prg::gaussian;
 use alloc::{boxed::Box, vec::Vec};
 
-/// Modulus of the LANES polynomial ring.
-pub(crate) const QHAT: u64 = 67_112_897;
+pub(crate) use rqhat::QHAT;
 
 #[expect(non_snake_case, reason = "B0 names the LANES commitment matrix")]
 pub struct PublicParams {

@@ -41,6 +41,36 @@ fn crt_conversion_and_rounding() {
 }
 
 #[test]
+fn crt_ntt_product_matches_coefficient_product() {
+    const Q: i64 = (super::Q0 * rq::P) as i64;
+    let a = rq::Poly {
+        poly: core::array::from_fn(|i| 7_919 * (i as i64 - 15)),
+    };
+    let b = rq::Poly {
+        poly: core::array::from_fn(|i| 43_211 * ((i * i % 19) as i64 - 9)),
+    };
+    let expected = rq::mul(&a, &b).poly.map(|x| x.rem_euclid(Q));
+
+    let mut a_crt = rq::Crt::default();
+    let mut b_crt = rq::Crt::default();
+    rq::to_crt(&mut a_crt, &a);
+    rq::to_crt(&mut b_crt, &b);
+    let mut direct = rq::Crt::default();
+    rq::crt_mul(&mut direct, &a_crt, &b_crt);
+
+    rq::rp_ntt(&mut a_crt.poly_p);
+    rq::rp_ntt(&mut b_crt.poly_p);
+    let mut product = rq::Crt::default();
+    rq::crt_mul_ntt(&mut product, &a_crt, &b_crt);
+    rq::rp_intt(&mut product.poly_p);
+    assert_eq!(product.poly_p, direct.poly_p);
+
+    let mut lifted = rq::Poly::default();
+    rq::from_crt(&mut lifted, &product);
+    assert_eq!(lifted.poly, expected);
+}
+
+#[test]
 fn empty_inner_product_is_zero() {
     for inner_product in [
         rq::crt_inner_product_nomodq,

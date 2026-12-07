@@ -18,6 +18,35 @@ fn rqhat_square_wraps_modulo_x128_plus_one() {
 }
 
 #[test]
+fn rqhat_product_matches_negacyclic_convolution() {
+    const Q: i64 = lanes::QHAT as i64;
+    let a: [i64; 128] = core::array::from_fn(|i| (i % 11) as i64 - 5);
+    let b: [i64; 128] = core::array::from_fn(|i| (i * i % 31) as i64 - 15);
+    let mut expected = [0i64; 128];
+    for (i, &x) in a.iter().enumerate() {
+        for (j, &y) in b.iter().enumerate() {
+            let degree = i + j;
+            if degree < 128 {
+                expected[degree] += x * y;
+            } else {
+                expected[degree - 128] -= x * y;
+            }
+        }
+    }
+
+    let to_ntt = |coeffs: [i64; 128]| {
+        let mut p = rqhat::Poly {
+            poly: coeffs.map(|x| x.rem_euclid(Q)),
+        };
+        rqhat::ntt(&mut p);
+        p
+    };
+    let mut product = rqhat::mul(&to_ntt(a), &to_ntt(b));
+    rqhat::intt(&mut product);
+    assert_eq!(product.poly, expected.map(|x| x.rem_euclid(Q)));
+}
+
+#[test]
 fn verifier_rejects_inconsistent_dimensions() {
     const ZERO: rqhat::Poly = rqhat::Poly { poly: [0; 128] };
     let pp = &lanes::PublicParams {

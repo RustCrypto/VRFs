@@ -20,6 +20,7 @@ categories = ["algorithms", "cryptography"]
 aes = "0.9"
 crypto-common = { version = "0.2", features = ["rand_core"] }
 ctr = "0.10"
+module-lattice = { git = "https://github.com/RustCrypto/KEMs.git", rev = "e481e81c1cf634b04e1ae2d1aeef20e781f42c68" }
 shake = { version = "0.1", default-features = false }
 
 [target.'cfg(any(target_arch = "x86", target_arch = "x86_64"))'.dependencies]

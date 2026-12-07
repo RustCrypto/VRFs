@@ -1,4 +1,6 @@
 use super::Q0;
+use core::ops::Mul;
+use module_lattice::ntt::pointwise_mul;
 
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 #[repr(C)]
@@ -518,18 +520,19 @@ pub fn rp_intt(a: &mut [i64; 32]) {
         ) as i64;
     }
 }
-fn rp_pointwise_mul(
-    out: &mut [i64; 32],
-    a: &[i64; 32],
-    b: &[i64; 32],
-) {
-    for i in 0usize..32 {
-        out[i] = modp_plantard(
-            a[i] as u64,
-            b[i] as u64,
-        ) as i64;
+
+/// A coefficient of the fully split NTT modulo P, in Plantard representation.
+#[derive(Clone, Copy)]
+struct PlantardP(i64);
+
+impl Mul for PlantardP {
+    type Output = Self;
+
+    fn mul(self, rhs: Self) -> Self {
+        Self(modp_plantard(self.0 as u64, rhs.0 as u64) as i64)
     }
 }
+
 pub fn crt_mul(
     out: &mut Crt,
     a: &Crt,
@@ -544,7 +547,14 @@ pub fn crt_mul_ntt(
     b: &Crt,
 ) {
     rq0_mul(&mut out.poly_q0, &a.poly_q0, &b.poly_q0);
-    rp_pointwise_mul(&mut out.poly_p, &a.poly_p, &b.poly_p);
+    // Small blocks let LLVM eliminate the conversions to and from PlantardP.
+    const BLOCK: usize = 2;
+    for i in (0..32).step_by(BLOCK) {
+        let lhs: [_; BLOCK] = core::array::from_fn(|j| PlantardP(a.poly_p[i + j]));
+        let rhs = core::array::from_fn(|j| PlantardP(b.poly_p[i + j]));
+        let product = pointwise_mul(&lhs, &rhs);
+        out.poly_p[i..i + BLOCK].copy_from_slice(&product.map(|x| x.0));
+    }
 }
 pub fn crt_modq(a: &mut Crt) {
     for i in 0usize..32 {
