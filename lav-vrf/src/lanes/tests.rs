@@ -1,16 +1,13 @@
-use crate::lanes::{
-    lanes::{LanesProof, LanesPublicCommitment, LanesPublicParams, LanesUlp, lanes_ver},
-    lanes_rqhat::{LanesRqhat, lanes_rqhat_intt, lanes_rqhat_mul, lanes_rqhat_ntt},
-};
+use crate::lanes::{self, rqhat};
 
 #[test]
 fn rqhat_square_wraps_modulo_x128_plus_one() {
-    let mut a = LanesRqhat::default();
+    let mut a = rqhat::Poly::default();
     a.poly[0] = 1;
     a.poly[127] = 1;
-    lanes_rqhat_ntt(&mut a);
-    let mut square = lanes_rqhat_mul(&a, &a);
-    lanes_rqhat_intt(&mut square);
+    rqhat::ntt(&mut a);
+    let mut square = rqhat::mul(&a, &a);
+    rqhat::intt(&mut square);
 
     // (1 + x^127)^2 = 1 - x^126 + 2x^127 in the quotient ring.
     let mut expected = [0; 128];
@@ -22,26 +19,26 @@ fn rqhat_square_wraps_modulo_x128_plus_one() {
 
 #[test]
 fn verifier_rejects_inconsistent_dimensions() {
-    const ZERO: LanesRqhat = LanesRqhat { poly: [0; 128] };
-    let pp = &LanesPublicParams {
+    const ZERO: rqhat::Poly = rqhat::Poly { poly: [0; 128] };
+    let pp = &lanes::PublicParams {
         B0: Box::new([[ZERO; 22]; 7]),
         b: Box::new([[ZERO; 22]; 9]),
     };
-    let proof = LanesProof {
+    let proof = lanes::Proof {
         gamma: vec![0],
         ..Default::default()
     };
-    let commitment = LanesPublicCommitment::default();
+    let commitment = lanes::PublicCommitment::default();
     let rows = [[0; 192]];
     let verify = |u: &[i64], start, end| {
-        lanes_ver(
+        lanes::verify(
             pp,
-            &LanesUlp { A: &rows, u },
+            &lanes::Ulp { A: &rows, u },
             &commitment,
             &proof,
             start,
             end,
-            &super::lanes::InnerTranscript::Reference,
+            &lanes::InnerTranscript::Reference,
         )
     };
     assert_eq!(verify(&[], 0, 0), 0);

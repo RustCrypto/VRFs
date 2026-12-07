@@ -1,4 +1,4 @@
-use super::lav::lav_eval;
+use super::eval;
 use crate::{Generate, Output, ParameterSet, Proof, ProvingKey, UnsupportedCpu};
 use crypto_common::rand_core::CryptoRng;
 
@@ -15,6 +15,6 @@ pub(super) fn prove_with_rng<P: ParameterSet, R: CryptoRng + ?Sized>(
 
     let seed = <[u8; 32]>::generate_from_rng(rng);
     #[expect(unsafe_code)]
-    // SAFETY: the check above covers every target feature of `lav_eval`.
-    Ok(unsafe { lav_eval(key, msg, &seed) })
+    // SAFETY: the check above covers every target feature of `eval`.
+    Ok(unsafe { eval(key, msg, &seed) })
 }

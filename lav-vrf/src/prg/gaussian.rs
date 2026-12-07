@@ -5,14 +5,21 @@
 //! proof.
 
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
-pub(crate) use super::gaussian_avx::{
-    gaussian_sampler_phieta, gaussian_sampler_phieta_m, gaussian_sampler_s1, gaussian_sampler_s2,
-    rej_phieta, rej_phieta_m,
-};
+mod avx2;
+// Also built on x86 in tests for comparison with AVX2.
+#[cfg(any(
+    target_arch = "aarch64",
+    all(test, any(target_arch = "x86", target_arch = "x86_64"))
+))]
+mod portable;
+
+#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+use avx2 as backend;
 #[cfg(target_arch = "aarch64")]
-pub(crate) use super::gaussian_portable::{
-    gaussian_sampler_phieta, gaussian_sampler_phieta_m, gaussian_sampler_s1, gaussian_sampler_s2,
-    rej_phieta, rej_phieta_m,
+use portable as backend;
+
+pub(crate) use backend::{
+    rej_phieta, rej_phieta_m, sample_phieta, sample_phieta_m, sample_s1, sample_s2,
 };
 
 #[inline]
@@ -21,7 +28,7 @@ fn con_sub(x: u64, q: u64) -> u64 {
 }
 
 // Low and high 63-bit limbs of the cumulative distribution thresholds.
-pub(super) const CDT: &[[i64; 2]; 9] = &[
+const CDT: &[[i64; 2]; 9] = &[
     [2200310400551559144, 3327841033070651387],
     [7912151619254726620, 380075531178589176],
     [5167367257772081627, 11604843442081400],
@@ -34,7 +41,7 @@ pub(super) const CDT: &[[i64; 2]; 9] = &[
 ];
 
 // Reference coefficients for 2^x on [0, 1], in descending degree order.
-pub(super) const EXP_COEFFS: &[f64; 10] = &[
+const EXP_COEFFS: &[f64; 10] = &[
     f64::from_bits(0x3e83_3b70_ffa2_c5d4),
     f64::from_bits(0x3eb4_a480_fda7_e6e1),
     f64::from_bits(0x3ef0_1b25_4493_363f),
@@ -47,26 +54,26 @@ pub(super) const EXP_COEFFS: &[f64; 10] = &[
     1.0,
 ];
 
-pub(super) const K_S1: u64 = 7;
-pub(super) const K_S2: u64 = 308;
-pub(super) const S2_UNIFORM_WORDS: usize = 17;
-pub(super) const S2_UNIFORM_LIMIT: u64 = 16_777_068;
-pub(super) const K_PHIETA_M: u64 = 1_227_652;
-pub(super) const K_PHIETA: u64 = 258_812;
-pub(super) const REJ_MU: f64 = (1.0 + 1.0 / (2.0 * 12.0 * 12.0)) / core::f64::consts::LN_2;
+const K_S1: u64 = 7;
+const K_S2: u64 = 308;
+const S2_UNIFORM_WORDS: usize = 17;
+const S2_UNIFORM_LIMIT: u64 = 16_777_068;
+const K_PHIETA_M: u64 = 1_227_652;
+const K_PHIETA: u64 = 258_812;
+const REJ_MU: f64 = (1.0 + 1.0 / (2.0 * 12.0 * 12.0)) / core::f64::consts::LN_2;
 
-pub(super) const fn inv_square(k: u64) -> f64 {
+const fn inv_square(k: u64) -> f64 {
     1.0 / (k * k) as f64
 }
 
 #[inline]
-pub(super) fn mod7(a: u64) -> u64 {
+fn mod7(a: u64) -> u64 {
     let c = (a as u16).wrapping_mul(9363);
     u64::from((((c >> 8) + 1) * 7) >> 8)
 }
 
 #[inline]
-pub(super) fn barrett(x: u64, b: u64, shift: usize, q: u64) -> u64 {
+fn barrett(x: u64, b: u64, shift: usize, q: u64) -> u64 {
     con_sub(
         x.wrapping_sub((x.wrapping_mul(b) >> shift).wrapping_mul(q)),
         q,
@@ -74,11 +81,11 @@ pub(super) fn barrett(x: u64, b: u64, shift: usize, q: u64) -> u64 {
 }
 
 #[inline]
-pub(super) fn reduce_s2(x: u64) -> u64 {
+fn reduce_s2(x: u64) -> u64 {
     barrett(x, 54_471, 24, K_S2)
 }
 
-pub(super) fn uniform_samples_and_signs<const WIDTH: usize>(
+fn uniform_samples_and_signs<const WIDTH: usize>(
     bytes: &[u8],
     uniform_words: usize,
     limit: u64,
@@ -103,7 +110,7 @@ pub(super) fn uniform_samples_and_signs<const WIDTH: usize>(
 
 /// Store an accepted sample with its sign. Returns `true` once `out` is full.
 #[inline]
-pub(super) fn accept<T>(
+fn accept<T>(
     out: &mut [T],
     written: &mut usize,
     z: u64,
@@ -128,7 +135,7 @@ pub(super) fn accept<T>(
 /// integer part of the exponent and the polynomial for the fractional part.
 /// A set high bit tells the prover to reject this candidate.
 #[inline]
-pub(super) fn rej_bernoulli_compare(res: u64, r: &[u8; 8]) -> u64 {
+fn rej_bernoulli_compare(res: u64, r: &[u8; 8]) -> u64 {
     const ONE_BITS: u64 = 1023 << 52;
     let res_mantissa = res & ((1 << 52) - 1) | 1 << 52;
     let res_exponent = ((8i64 * 8 - (52 + 1) - 1023 + 1) as u64).wrapping_add(res >> 52);
@@ -142,7 +149,6 @@ pub(super) fn rej_bernoulli_compare(res: u64, r: &[u8; 8]) -> u64 {
 }
 
 #[cfg(all(lav_checkct, any(target_arch = "x86_64", target_arch = "aarch64")))]
-#[path = "../../checkct/gaussian.rs"]
 pub(crate) mod checkct;
 
 #[cfg(test)]

@@ -1,24 +1,16 @@
 //! Canonical proof encodings. See PACKED.md and COMPACT.md for the wire layouts.
 
-use super::Proof;
+use super::{Proof, params::sealed::Sealed};
+#[cfg(feature = "hazmat")]
+use crate::hazmat::{COEFFICIENTS, Hints, Lav128Compact, MAX_HINTS, STEP};
 use crate::{
     InvalidProof, Lav128, Lav128Packed, ParameterSet, PublicParams,
     lanes::{
-        LANES_QHAT,
-        lanes::LanesPublicParams,
-        lanes_rqhat::{
-            LanesRqhat, LanesRqhat16, lanes_rqhat_inner_product_b0, lanes_rqhat_mul,
-            lanes_rqhat_ntt, lanes_rqhat_sub,
-        },
+        self,
+        plus::{PHIETA_M_SIGMA_6, PHIETA_SIGMA_6},
+        rqhat,
     },
-    lanes_plus::lanes_plus::{PHIETA_M_SIGMA_6, PHIETA_SIGMA_6},
-    lav::params::sealed::Sealed,
-    rounding::RoundingProof,
-};
-#[cfg(feature = "hazmat")]
-use crate::{
-    hazmat::{COEFFICIENTS, Hints, Lav128Compact, MAX_HINTS, STEP},
-    lanes::lanes_rqhat::lanes_rqhat_intt,
+    rounding,
 };
 use alloc::{boxed::Box, vec::Vec};
 use core::{borrow::Borrow, marker::PhantomData};
@@ -80,8 +72,8 @@ impl WireProfile for Lav128Compact {
     const FORMAT: Format = Format::Compact;
 }
 
-impl<P: WireProfile> From<RoundingProof> for Packed<P> {
-    fn from(proof: RoundingProof) -> Self {
+impl<P: WireProfile> From<rounding::Proof> for Packed<P> {
+    fn from(proof: rounding::Proof) -> Self {
         encode(&proof)
     }
 }
@@ -109,7 +101,7 @@ impl<P: WireProfile> TryFrom<&[u8]> for Proof<P> {
 }
 
 impl Packed<Lav128Packed> {
-    fn expand(&self, params: &LanesPublicParams) -> RoundingProof {
+    fn expand(&self, params: &lanes::PublicParams) -> rounding::Proof {
         // Both constructors guarantee a complete, canonical encoding.
         let mut proof = decode(&self.bytes, Format::Packed).expect("validated packed proof");
         restore_w(&mut proof, params);
@@ -122,8 +114,8 @@ impl Sealed for Lav128Packed {
 
     fn expand<'a>(
         proof: &'a Self::Repr,
-        params: &LanesPublicParams,
-    ) -> impl Borrow<RoundingProof> + 'a {
+        params: &lanes::PublicParams,
+    ) -> impl Borrow<rounding::Proof> + 'a {
         proof.expand(params)
     }
 }
@@ -133,7 +125,7 @@ impl Sealed for Lav128Compact {
     type Repr = Packed<Self>;
     const COMPACT: bool = true;
 
-    fn expand<'a>(proof: &'a Self::Repr, _: &LanesPublicParams) -> impl Borrow<RoundingProof> + 'a {
+    fn expand<'a>(proof: &'a Self::Repr, _: &lanes::PublicParams) -> impl Borrow<rounding::Proof> + 'a {
         decode(&proof.bytes, Format::Compact).expect("validated compact proof")
     }
 }
@@ -146,7 +138,7 @@ enum Code {
     Rice { low: u32, bound: u32 },
 }
 
-const Q: u32 = LANES_QHAT as u32;
+const Q: u32 = lanes::QHAT as u32;
 const SHORT: u32 = (1 << 27) - Q;
 const Z: Code = Code::Rice {
     low: 17,
@@ -198,7 +190,7 @@ macro_rules! fields {
     };
 }
 
-fn encode<P: WireProfile>(proof: &RoundingProof) -> Packed<P> {
+fn encode<P: WireProfile>(proof: &rounding::Proof) -> Packed<P> {
     let format = P::FORMAT;
     let mut writer = Writer::default();
     #[cfg(feature = "hazmat")]
@@ -212,7 +204,7 @@ fn encode<P: WireProfile>(proof: &RoundingProof) -> Packed<P> {
     macro_rules! write {
         (top, $polys:expr) => {
             for mut p in $polys {
-                lanes_rqhat_intt(&mut p);
+                rqhat::intt(&mut p);
                 for x in p.poly {
                     // Truncated binary for 8193 possible high parts (0..=8192).
                     writer.truncated((x / STEP) as u32, 13, 8191);
@@ -240,7 +232,7 @@ fn encode<P: WireProfile>(proof: &RoundingProof) -> Packed<P> {
     }
 }
 
-fn decode(bytes: &[u8], format: Format) -> Option<RoundingProof> {
+fn decode(bytes: &[u8], format: Format) -> Option<rounding::Proof> {
     #[cfg(feature = "hazmat")]
     let (bytes, seed) = match format {
         Format::Packed => (bytes, None),
@@ -252,7 +244,7 @@ fn decode(bytes: &[u8], format: Format) -> Option<RoundingProof> {
         }
     };
     let mut reader = Reader { bytes, pos: 0 };
-    let mut proof = RoundingProof::default();
+    let mut proof = rounding::Proof::default();
     proof
         .pi
         .z
@@ -266,7 +258,7 @@ fn decode(bytes: &[u8], format: Format) -> Option<RoundingProof> {
                 for x in &mut p.poly {
                     *x = i64::from(reader.truncated(13, 8191)?) * STEP;
                 }
-                lanes_rqhat_ntt(p);
+                rqhat::ntt(p);
             }
         };
         (hints, $hints:expr) => {
@@ -294,12 +286,12 @@ fn decode(bytes: &[u8], format: Format) -> Option<RoundingProof> {
     Some(proof)
 }
 
-fn restore_w(proof: &mut RoundingProof, params: &LanesPublicParams) {
-    fn ntt(p: &LanesRqhat16) -> LanesRqhat {
-        let mut out = LanesRqhat {
+fn restore_w(proof: &mut rounding::Proof, params: &lanes::PublicParams) {
+    fn ntt(p: &rqhat::Poly16) -> rqhat::Poly {
+        let mut out = rqhat::Poly {
             poly: p.poly.map(|x| i64::from(x).rem_euclid(i64::from(Q))),
         };
-        lanes_rqhat_ntt(&mut out);
+        rqhat::ntt(&mut out);
         out
     }
 
@@ -308,9 +300,9 @@ fn restore_w(proof: &mut RoundingProof, params: &LanesPublicParams) {
     let z = core::array::from_fn(|i| ntt(&inner.z[i]));
     let c = ntt(&inner.c);
     for (i, w) in inner.w.iter_mut().enumerate() {
-        let b0z = lanes_rqhat_inner_product_b0(&params.B0[i], &z, i);
-        let ct0 = lanes_rqhat_mul(&c, &proof.t.t0[i]);
-        *w = lanes_rqhat_sub(&b0z, &ct0);
+        let b0z = rqhat::inner_product_b0(&params.B0[i], &z, i);
+        let ct0 = rqhat::mul(&c, &proof.t.t0[i]);
+        *w = rqhat::sub(&b0z, &ct0);
     }
 }
 
@@ -490,7 +482,7 @@ mod tests {
         let mut raw = decode(bytes, Format::Compact).unwrap();
         assert_eq!(&*encode::<Lav128Compact>(&raw).bytes, bytes);
         raw.t.t0[0].poly = core::array::from_fn(|i| [0, 8190, 8191, 8192][i % 4] * STEP);
-        lanes_rqhat_ntt(&mut raw.t.t0[0]);
+        rqhat::ntt(&mut raw.t.t0[0]);
         let encoded = encode::<Lav128Compact>(&raw);
         let decoded = decode(&encoded.bytes, Format::Compact).unwrap();
         assert_eq!(decoded.t.t0[0].poly, raw.t.t0[0].poly);
