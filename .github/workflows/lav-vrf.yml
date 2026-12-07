@@ -27,6 +27,16 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  checkct:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: RustCrypto/cargo-checkct@9d24b5e2c27d7c14f436d1f381d0f56f991ac60d
+        with:
+          directory: ${{ github.workspace }}/lav-vrf
+          timeout: 120
+          checks: control-flow,memory-access,dividend,divisor
+
   # Cross-build both macOS targets on Linux.
   build:
     runs-on: ubuntu-latest

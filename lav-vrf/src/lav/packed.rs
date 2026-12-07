@@ -15,6 +15,7 @@ use crate::{
     lav::params::sealed::Sealed,
     rounding::RoundingProof,
 };
+use alloc::{boxed::Box, vec::Vec};
 use core::{borrow::Borrow, marker::PhantomData};
 use crypto_common::typenum::Unsigned;
 

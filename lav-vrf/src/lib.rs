@@ -20,6 +20,11 @@
 //! }
 //! ```
 
+#![cfg_attr(lav_checkct, no_std)]
+#![cfg_attr(lav_checkct, feature(core_float_math))]
+
+extern crate alloc;
+
 mod lanes;
 mod lanes_plus;
 mod lav;
@@ -70,3 +75,8 @@ impl core::fmt::Display for UnsupportedCpu {
 }
 
 impl core::error::Error for UnsupportedCpu {}
+
+#[cfg(lav_checkct)]
+#[doc(hidden)]
+#[path = "../checkct/hooks.rs"]
+pub mod checkct;

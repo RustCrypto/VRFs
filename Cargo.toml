@@ -7,3 +7,4 @@ undocumented_unsafe_blocks = "warn"
 
 [workspace.lints.rust]
 unsafe_code = "deny"
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(lav_checkct)'] }

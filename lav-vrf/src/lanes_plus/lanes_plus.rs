@@ -1,3 +1,4 @@
+use alloc::{vec, vec::Vec};
 use super::LANES_PLUS_Q0;
 
 #[cfg(any(target_arch = "x86", target_arch = "x86_64", target_arch = "aarch64"))]
@@ -72,7 +73,7 @@ fn store_40(buf: &mut Vec<u8>, x: u64) {
     buf.extend_from_slice(&x.to_le_bytes()[..5]);
 }
 #[inline]
-fn norm_check(z: &[LanesPlusRq], bound: u64) -> u64 {
+pub(crate) fn norm_check(z: &[LanesPlusRq], bound: u64) -> u64 {
     let mut ret = 0;
     for poly in z {
         for &coeff in &poly.poly {

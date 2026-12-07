@@ -49,6 +49,8 @@ pub(super) const EXP_COEFFS: &[f64; 10] = &[
 
 pub(super) const K_S1: u64 = 7;
 pub(super) const K_S2: u64 = 308;
+pub(super) const S2_UNIFORM_WORDS: usize = 17;
+pub(super) const S2_UNIFORM_LIMIT: u64 = 16_777_068;
 pub(super) const K_PHIETA_M: u64 = 1_227_652;
 pub(super) const K_PHIETA: u64 = 258_812;
 pub(super) const REJ_MU: f64 = (1.0 + 1.0 / (2.0 * 12.0 * 12.0)) / core::f64::consts::LN_2;
@@ -69,6 +71,11 @@ pub(super) fn barrett(x: u64, b: u64, shift: usize, q: u64) -> u64 {
         x.wrapping_sub((x.wrapping_mul(b) >> shift).wrapping_mul(q)),
         q,
     )
+}
+
+#[inline]
+pub(super) fn reduce_s2(x: u64) -> u64 {
+    barrett(x, 54_471, 24, K_S2)
 }
 
 pub(super) fn uniform_samples_and_signs<const WIDTH: usize>(
@@ -133,6 +140,10 @@ pub(super) fn rej_bernoulli_compare(res: u64, r: &[u8; 8]) -> u64 {
             ^ r_mantissa.wrapping_sub(res_mantissa)
                 & r_exponent.wrapping_sub((1i64 << res_exponent) as u64))
 }
+
+#[cfg(all(lav_checkct, any(target_arch = "x86_64", target_arch = "aarch64")))]
+#[path = "../../checkct/gaussian.rs"]
+pub(crate) mod checkct;
 
 #[cfg(test)]
 mod tests {

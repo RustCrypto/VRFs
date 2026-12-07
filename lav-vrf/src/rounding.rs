@@ -1,4 +1,6 @@
 #[cfg(any(target_arch = "x86", target_arch = "x86_64", target_arch = "aarch64"))]
+use alloc::vec;
+#[cfg(any(target_arch = "x86", target_arch = "x86_64", target_arch = "aarch64"))]
 use crate::{
     lanes::{
         lanes::{LanesRqhat16, LanesSecretCommitment},
@@ -111,7 +113,7 @@ const Q0_DECOMP: &[[i8; 4]; LANES_PLUS_Q0 as usize] = &[
 const GADGET: [i64; 4] = [1, 3, 9, 17];
 
 #[cfg(any(target_arch = "x86", target_arch = "x86_64", target_arch = "aarch64"))]
-fn decompose_q0(coeff: i64) -> [i64; 4] {
+pub(crate) fn decompose_q0(coeff: i64) -> [i64; 4] {
     use ctutils::CtLookup;
 
     // The coefficient depends on the secret key. Scan every row and return zeros on a miss.

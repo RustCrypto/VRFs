@@ -1,3 +1,4 @@
+use alloc::{boxed::Box, vec::Vec};
 use super::{
     LANES_QHAT,
     lanes_rqhat::{
