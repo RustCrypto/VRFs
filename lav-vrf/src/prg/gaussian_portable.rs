@@ -215,6 +215,48 @@ pub fn rej_phieta(x: i64, ctx: &mut Aes256Ctr) -> u64 {
     rej(x, const { inv_square(K_PHIETA) }, ctx)
 }
 
+#[cfg(test)]
+mod reference_tests {
+    use super::*;
+
+    #[test]
+    fn cdt_thresholds() {
+        // The C table is in descending order with two 63-bit limbs per entry.
+        for (i, &[lo, hi]) in CDT.iter().enumerate() {
+            let (lo, hi) = (lo as u64, hi as u64);
+            let lows = [lo - 1, lo, lo + 1, u64::MAX];
+            let highs = [hi, hi | (1 << 63), hi, u64::MAX];
+            let mut draws = [0; 64];
+            for (dst, word) in draws.chunks_exact_mut(8).zip(lows.into_iter().chain(highs)) {
+                dst.copy_from_slice(&word.to_le_bytes());
+            }
+            let i = i as u64;
+            assert_eq!(cdt_sampler(&draws), [i + 1, i, i, 0]);
+        }
+    }
+
+    #[test]
+    fn bernoulli_rounding() {
+        // Decisions from bernoulli_sampler and rej_bernoulli_sampler in
+        // https://github.com/tarcieri/lav/blob/64574f85c576679eb3216ca71079829b0ede2b11/prg/gaussian_avx.c
+        // At these draws changing either kernel's rounding flips an acceptance decision.
+        let s2_cutoff = 0x001f_fff0_ad3c_1a4f_u64;
+        let mut draws = [0; 36];
+        let words = [s2_cutoff - 1, s2_cutoff, s2_cutoff + 1, u64::MAX];
+        for (dst, word) in draws[..32].chunks_exact_mut(8).zip(words) {
+            dst.copy_from_slice(&word.to_le_bytes());
+        }
+        let masks = bernoulli_sampler([1, 1, 1, 0], &draws, -inv_square(K_S2));
+        assert_eq!(masks.map(|m| m >> 63), [1, 0, 0, 1]);
+
+        let rej_cutoff = 0x0017_7671_debc_7176_u64;
+        for (draw, rejected) in [(rej_cutoff - 1, 0), (rej_cutoff, 1)] {
+            let mask = rej_bernoulli_sampler(27, &draw.to_le_bytes(), inv_square(K_PHIETA));
+            assert_eq!(mask >> 63, rejected);
+        }
+    }
+}
+
 #[cfg(all(test, any(target_arch = "x86", target_arch = "x86_64")))]
 mod tests {
     //! The portable backend must match the AVX2 backend bit for bit.
