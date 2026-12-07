@@ -22,8 +22,8 @@ appending a zero byte to the message or flipping the low bit of the first
 VRF output coefficient.
 
 The key generation and verification KATs run on x86, x86-64, and AArch64.
-The evaluation KAT checks the generated value and proof on x86 and x86-64
-when AVX2, FMA, and SSE4.1 are available. On other CPUs it checks that
+The evaluation KAT checks the generated value and proof on AArch64 and on
+x86 and x86-64 with AVX2, FMA, and SSE4.1. On other CPUs it checks that
 `prove_with_rng` returns `UnsupportedCpu` before reading the proof seed.
 
 The separate AES-CTR test uses blocks 0, 255, and 256 from the reference

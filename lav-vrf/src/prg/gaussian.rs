@@ -126,7 +126,7 @@ pub(super) fn accept<T>(
 ///
 /// `res` is the bit pattern of the approximated exponential, built from the
 /// integer part of the exponent and the polynomial for the fractional part.
-/// The top bit of the result is set to accept.
+/// A set high bit tells the prover to reject this candidate.
 #[inline]
 pub(super) fn rej_bernoulli_compare(res: u64, r: &[u8; 8]) -> u64 {
     const ONE_BITS: u64 = 1023 << 52;

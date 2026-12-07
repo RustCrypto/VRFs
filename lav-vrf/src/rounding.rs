@@ -235,7 +235,10 @@ pub fn r_ver(
     lanes_plus_ver(pp, lanes_mp_ver, &lanes_plus_ulp, &in_0.t, &in_0.pi, rho)
 }
 
-#[cfg(all(test, any(target_arch = "x86", target_arch = "x86_64")))]
+#[cfg(all(
+    test,
+    any(target_arch = "x86", target_arch = "x86_64", target_arch = "aarch64")
+))]
 mod tests {
     use super::{Q0_DECOMP, decompose_q0};
 
