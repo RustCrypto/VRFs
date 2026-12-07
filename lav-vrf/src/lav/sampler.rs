@@ -1,11 +1,8 @@
 use crate::{
-    lanes_plus::lanes_plus_rq::{lanes_plus_modp, lanes_plus_modq0},
-    prg::aes256ctr::aes_reader,
+    lanes::plus::rq,
+    prg::{Aes256Ctr, aes_reader},
 };
 use shake::{ExtendableOutput, Shake256, Update, XofReader};
-
-pub use crate::lanes_plus::lanes_plus_rq::{LanesPlusRq, LanesPlusRqCrt};
-pub use crate::prg::aes256ctr::Aes256Ctr;
 
 #[inline]
 fn sample_below<const N: usize>(read: &mut impl FnMut(&mut [u8]), bound: u64) -> u64 {
@@ -19,16 +16,16 @@ fn sample_below<const N: usize>(read: &mut impl FnMut(&mut [u8]), bound: u64) ->
     }
 }
 
-fn sample_crt(out: &mut [LanesPlusRqCrt], mut read: impl FnMut(&mut [u8])) {
+fn sample_crt(out: &mut [rq::Crt], mut read: impl FnMut(&mut [u8])) {
     for poly in out {
         for (q0, p) in poly.poly_q0.iter_mut().zip(&mut poly.poly_p) {
-            *q0 = lanes_plus_modq0(sample_below::<1>(&mut read, 244)) as i32;
-            *p = lanes_plus_modp(sample_below::<5>(&mut read, 1_097_498_362_337)) as i64;
+            *q0 = rq::modq0(sample_below::<1>(&mut read, 244)) as i32;
+            *p = rq::modp(sample_below::<5>(&mut read, 1_097_498_362_337)) as i64;
         }
     }
 }
 
-pub fn lav_sampler_rq_crt_1d(out: &mut [LanesPlusRqCrt], ctx: &mut Aes256Ctr) {
+pub fn rq_crt_1d(out: &mut [rq::Crt], ctx: &mut Aes256Ctr) {
     sample_crt(out, aes_reader(ctx));
 }
 
@@ -38,11 +35,11 @@ pub(crate) fn mod3(a: u16) -> u16 {
     (((c >> 8) + 1) * 3) >> 8
 }
 
-pub fn lav_sampler_ternary_1d(out: &mut [LanesPlusRq], ctx: &mut Aes256Ctr) {
+pub fn ternary_1d(out: &mut [rq::Poly], ctx: &mut Aes256Ctr) {
     sample_ternary(out, aes_reader(ctx));
 }
 
-pub(crate) fn sample_ternary(out: &mut [LanesPlusRq], mut read: impl FnMut(&mut [u8])) {
+pub(crate) fn sample_ternary(out: &mut [rq::Poly], mut read: impl FnMut(&mut [u8])) {
     for poly in out {
         for coeff in &mut poly.poly {
             let x = sample_below::<1>(&mut read, 255);
@@ -51,7 +48,7 @@ pub(crate) fn sample_ternary(out: &mut [LanesPlusRq], mut read: impl FnMut(&mut 
     }
 }
 
-pub fn lav_sampler_g_crt(out: &mut [LanesPlusRqCrt], msg: &[u8]) {
+pub fn g_crt(out: &mut [rq::Crt], msg: &[u8]) {
     let mut xof = Shake256::default().chain(msg).finalize_xof();
     sample_crt(out, |bytes| xof.read(bytes));
 }

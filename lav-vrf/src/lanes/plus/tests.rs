@@ -1,10 +1,6 @@
 //! Exercise the shared CRT arithmetic on every supported architecture.
 
-use crate::lanes_plus::lanes_plus_rq::{
-    LanesPlusRq, LanesPlusRqCrt, lanes_plus_crt_to_rounding, lanes_plus_crt_to_rq,
-    lanes_plus_rq_crt_inner_product_nomodq, lanes_plus_rq_crt_inner_product_nomodq_ntt,
-    lanes_plus_rq_to_crt,
-};
+use super::rq;
 
 #[test]
 fn crt_conversion_and_rounding() {
@@ -26,18 +22,18 @@ fn crt_conversion_and_rounding() {
         P,
         Q - 1,
     ];
-    let input = LanesPlusRq {
+    let input = rq::Poly {
         poly: core::array::from_fn(|i| values[i % values.len()]),
     };
-    let mut crt = LanesPlusRqCrt {
+    let mut crt = rq::Crt {
         poly_q0: [0; 32],
         poly_p: [0; 32],
     };
-    let mut lifted = LanesPlusRq { poly: [0; 32] };
-    let mut rounded = LanesPlusRq { poly: [0; 32] };
-    lanes_plus_rq_to_crt(&mut crt, &input);
-    lanes_plus_crt_to_rq(&mut lifted, &crt);
-    lanes_plus_crt_to_rounding(&mut rounded, &crt);
+    let mut lifted = rq::Poly { poly: [0; 32] };
+    let mut rounded = rq::Poly { poly: [0; 32] };
+    rq::to_crt(&mut crt, &input);
+    rq::from_crt(&mut lifted, &crt);
+    rq::crt_to_rounding(&mut rounded, &crt);
 
     let canonical = input.poly.map(|x| x.rem_euclid(Q));
     assert_eq!(lifted.poly, canonical);
@@ -47,10 +43,10 @@ fn crt_conversion_and_rounding() {
 #[test]
 fn empty_inner_product_is_zero() {
     for inner_product in [
-        lanes_plus_rq_crt_inner_product_nomodq,
-        lanes_plus_rq_crt_inner_product_nomodq_ntt,
+        rq::crt_inner_product_nomodq,
+        rq::crt_inner_product_nomodq_ntt,
     ] {
-        let mut out = LanesPlusRqCrt {
+        let mut out = rq::Crt {
             poly_q0: [1; 32],
             poly_p: [1; 32],
         };
@@ -63,6 +59,6 @@ fn empty_inner_product_is_zero() {
 #[test]
 #[should_panic(expected = "inner product dimensions must match")]
 fn inner_product_rejects_unequal_lengths() {
-    let mut out = LanesPlusRqCrt::default();
-    lanes_plus_rq_crt_inner_product_nomodq(&mut out, &[LanesPlusRqCrt::default()], &[]);
+    let mut out = rq::Crt::default();
+    rq::crt_inner_product_nomodq(&mut out, &[rq::Crt::default()], &[]);
 }

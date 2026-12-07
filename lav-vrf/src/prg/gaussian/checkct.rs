@@ -10,22 +10,22 @@ pub fn s2_uniform_draws(tail: &[u8; 56]) -> Option<([u64; 8], u8)> {
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx2,fma")]
 pub fn cdt(bytes: &[u8; 64]) -> [u64; 4] {
-    use crate::prg::gaussian_avx::{cdt_sampler, to_words};
+    use super::avx2::{cdt_sampler, to_words};
     to_words(cdt_sampler(bytes))
 }
 
 #[cfg(target_arch = "aarch64")]
 pub fn cdt(bytes: &[u8; 64]) -> [u64; 4] {
-    crate::prg::gaussian_portable::cdt_sampler(bytes)
+    super::portable::cdt_sampler(bytes)
 }
 
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "sse4.1")]
 pub fn bernoulli_phieta(x: i64, bytes: &[u8; 8]) -> u64 {
-    crate::prg::gaussian_avx::rej_bernoulli(x, bytes, const { inv_square(K_PHIETA) })
+    super::avx2::rej_bernoulli(x, bytes, const { inv_square(K_PHIETA) })
 }
 
 #[cfg(target_arch = "aarch64")]
 pub fn bernoulli_phieta(x: i64, bytes: &[u8; 8]) -> u64 {
-    crate::prg::gaussian_portable::rej_bernoulli_sampler(x, bytes, const { inv_square(K_PHIETA) })
+    super::portable::rej_bernoulli_sampler(x, bytes, const { inv_square(K_PHIETA) })
 }

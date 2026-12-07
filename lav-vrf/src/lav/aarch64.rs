@@ -1,4 +1,4 @@
-use super::lav::lav_eval;
+use super::eval;
 use crate::{Generate, Output, ParameterSet, Proof, ProvingKey, UnsupportedCpu};
 use crypto_common::rand_core::CryptoRng;
 
@@ -10,5 +10,5 @@ pub(super) fn prove_with_rng<P: ParameterSet, R: CryptoRng + ?Sized>(
     msg: &[u8],
 ) -> Result<(Output<P>, Proof<P>), UnsupportedCpu> {
     let seed = <[u8; 32]>::generate_from_rng(rng);
-    Ok(lav_eval(key, msg, &seed))
+    Ok(eval(key, msg, &seed))
 }

@@ -1,19 +1,8 @@
-use super::{LANES_QHAT, lanes_rqhat::lanes_modqhat};
-use crate::prg::aes256ctr::aes_reader;
-
-use super::lanes_rqhat::LanesRqhat;
-#[cfg(any(
-    feature = "hazmat",
-    target_arch = "x86",
-    target_arch = "x86_64",
-    target_arch = "aarch64"
-))]
-use super::lanes_rqhat::LanesRqhat16;
-
-pub use crate::prg::aes256ctr::Aes256Ctr;
+use super::{QHAT, rqhat};
+use crate::prg::{Aes256Ctr, aes_reader};
 
 // Largest multiple of qhat in the 32-bit draw range (exclusive limit).
-const ZZQHAT_LIMIT: u64 = (1u64 << 32) / LANES_QHAT * LANES_QHAT;
+const ZZQHAT_LIMIT: u64 = (1u64 << 32) / QHAT * QHAT;
 
 fn sample_coefficients<'a>(out: impl Iterator<Item = &'a mut i64>, ctx: &mut Aes256Ctr) {
     let mut read = aes_reader(ctx);
@@ -23,7 +12,7 @@ fn sample_coefficients<'a>(out: impl Iterator<Item = &'a mut i64>, ctx: &mut Aes
             read(&mut bytes);
             let x = u64::from(u32::from_le_bytes(bytes));
             if x < ZZQHAT_LIMIT {
-                *coeff = lanes_modqhat(x) as i64;
+                *coeff = rqhat::reduce_coeff(x) as i64;
                 break;
             }
         }
@@ -36,11 +25,11 @@ fn sample_coefficients<'a>(out: impl Iterator<Item = &'a mut i64>, ctx: &mut Aes
     target_arch = "x86_64",
     target_arch = "aarch64"
 ))]
-pub fn lanes_sampler_rqhat(out: &mut [i64], ctx: &mut Aes256Ctr) {
+pub fn rqhat(out: &mut [i64], ctx: &mut Aes256Ctr) {
     sample_coefficients(out.iter_mut(), ctx);
 }
 
-pub fn lanes_sampler_rqhat_1d(out: &mut [LanesRqhat], ctx: &mut Aes256Ctr) {
+pub fn rqhat_1d(out: &mut [rqhat::Poly], ctx: &mut Aes256Ctr) {
     sample_coefficients(out.iter_mut().flat_map(|p| &mut p.poly), ctx);
 }
 
@@ -50,7 +39,7 @@ pub fn lanes_sampler_rqhat_1d(out: &mut [LanesRqhat], ctx: &mut Aes256Ctr) {
     target_arch = "x86_64",
     target_arch = "aarch64"
 ))]
-pub fn lanes_sampler_c(out: &mut LanesRqhat16, ctx: &mut Aes256Ctr) {
+pub fn c(out: &mut rqhat::Poly16, ctx: &mut Aes256Ctr) {
     out.poly.fill(0);
     let mut read = aes_reader(ctx);
     let mut bytes = [0; 8];

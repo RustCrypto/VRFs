@@ -1,11 +1,9 @@
 use super::{
-    aes256ctr::Aes256Ctr,
-    gaussian::{
-        CDT, EXP_COEFFS, K_PHIETA, K_PHIETA_M, K_S1, K_S2, REJ_MU, S2_UNIFORM_LIMIT,
-        S2_UNIFORM_WORDS, accept, barrett, inv_square, mod7, reduce_s2, rej_bernoulli_compare,
-        uniform_samples_and_signs,
-    },
+    CDT, EXP_COEFFS, K_PHIETA, K_PHIETA_M, K_S1, K_S2, REJ_MU, S2_UNIFORM_LIMIT,
+    S2_UNIFORM_WORDS, accept, barrett, inv_square, mod7, reduce_s2, rej_bernoulli_compare,
+    uniform_samples_and_signs,
 };
+use crate::prg::Aes256Ctr;
 
 use arch::{
     __m128d, __m128i, __m256d, __m256i, _mm_add_epi64, _mm_add_sd, _mm_castpd_si128,
@@ -127,7 +125,7 @@ fn bernoulli_sampler(
     _mm256_or_si256(k, vres_eq_1)
 }
 #[target_feature(enable = "avx2,fma")]
-fn gaussian_sampler<const BYTES: usize, const WIDTH: usize, const K: u64, T>(
+fn sample<const BYTES: usize, const WIDTH: usize, const K: u64, T>(
     out: &mut [T],
     ctx: &mut Aes256Ctr,
     uniform_words: usize,
@@ -168,14 +166,14 @@ fn gaussian_sampler<const BYTES: usize, const WIDTH: usize, const K: u64, T>(
 
 /// Requires AVX2 and FMA.
 #[target_feature(enable = "avx2,fma")]
-pub fn gaussian_sampler_s1(out: &mut [i16], ctx: &mut Aes256Ctr) {
-    gaussian_sampler::<256, 1, K_S1, _>(out, ctx, 34, 252, mod7, |x| x as i16);
+pub fn sample_s1(out: &mut [i16], ctx: &mut Aes256Ctr) {
+    sample::<256, 1, K_S1, _>(out, ctx, 34, 252, mod7, |x| x as i16);
 }
 
 /// Requires AVX2 and FMA.
 #[target_feature(enable = "avx2,fma")]
-pub fn gaussian_sampler_s2(out: &mut [i16], ctx: &mut Aes256Ctr) {
-    gaussian_sampler::<256, 3, K_S2, _>(
+pub fn sample_s2(out: &mut [i16], ctx: &mut Aes256Ctr) {
+    sample::<256, 3, K_S2, _>(
         out,
         ctx,
         S2_UNIFORM_WORDS,
@@ -187,8 +185,8 @@ pub fn gaussian_sampler_s2(out: &mut [i16], ctx: &mut Aes256Ctr) {
 
 /// Requires AVX2 and FMA.
 #[target_feature(enable = "avx2,fma")]
-pub fn gaussian_sampler_phieta_m(out: &mut [i64], ctx: &mut Aes256Ctr) {
-    gaussian_sampler::<320, 5, K_PHIETA_M, _>(
+pub fn sample_phieta_m(out: &mut [i64], ctx: &mut Aes256Ctr) {
+    sample::<320, 5, K_PHIETA_M, _>(
         out,
         ctx,
         15,
@@ -200,8 +198,8 @@ pub fn gaussian_sampler_phieta_m(out: &mut [i64], ctx: &mut Aes256Ctr) {
 
 /// Requires AVX2 and FMA.
 #[target_feature(enable = "avx2,fma")]
-pub fn gaussian_sampler_phieta(out: &mut [i64], ctx: &mut Aes256Ctr) {
-    gaussian_sampler::<320, 5, K_PHIETA, _>(
+pub fn sample_phieta(out: &mut [i64], ctx: &mut Aes256Ctr) {
+    sample::<320, 5, K_PHIETA, _>(
         out,
         ctx,
         15,

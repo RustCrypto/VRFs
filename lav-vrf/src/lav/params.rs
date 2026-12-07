@@ -1,31 +1,30 @@
-use super::lav_sampler::lav_sampler_rq_crt_1d;
+use super::sampler;
 use crate::{
     Generate, ProvingKey,
-    lanes::lanes::{LanesPublicParams, LanesRqhat},
-    lanes_plus::lanes_plus_rq::LanesPlusRqCrt,
-    prg::aes256ctr::Aes256Ctr,
-    rounding::{RoundingProof, r_gen},
+    lanes::{self, plus::rq, rqhat},
+    prg::Aes256Ctr,
+    rounding,
 };
+use alloc::{boxed::Box, sync::Arc, vec};
 use core::borrow::Borrow;
 use crypto_common::{
     array::{Array, ArraySize},
     rand_core::{CryptoRng, TryCryptoRng},
     typenum::{U40, U48},
 };
-use alloc::{boxed::Box, sync::Arc, vec};
 
 pub(super) mod sealed {
     use super::*;
 
     pub trait Sealed {
-        type Repr: Clone + From<RoundingProof>;
+        type Repr: Clone + From<rounding::Proof>;
         #[cfg(feature = "hazmat")]
         const COMPACT: bool = false;
 
         fn expand<'a>(
             proof: &'a Self::Repr,
-            params: &LanesPublicParams,
-        ) -> impl Borrow<RoundingProof> + 'a;
+            params: &lanes::PublicParams,
+        ) -> impl Borrow<rounding::Proof> + 'a;
     }
 }
 
@@ -58,12 +57,12 @@ pub trait ParameterSet: sealed::Sealed + Copy {
 pub struct Lav128;
 
 impl sealed::Sealed for Lav128 {
-    type Repr = RoundingProof;
+    type Repr = rounding::Proof;
 
     fn expand<'a>(
-        proof: &'a RoundingProof,
-        _: &LanesPublicParams,
-    ) -> impl Borrow<RoundingProof> + 'a {
+        proof: &'a rounding::Proof,
+        _: &lanes::PublicParams,
+    ) -> impl Borrow<rounding::Proof> + 'a {
         proof
     }
 }
@@ -110,22 +109,22 @@ pub struct PublicParams<P: ParameterSet = Lav128>(pub(super) Arc<Expanded<P>>);
 
 pub(super) struct Expanded<P: ParameterSet> {
     seed: [u8; 32],
-    pub(super) pp_prime: LanesPublicParams,
-    pub(super) a_crt: Array<Box<Array<LanesPlusRqCrt, P::L>>, P::N>,
+    pub(super) pp_prime: lanes::PublicParams,
+    pub(super) a_crt: Array<Box<Array<rq::Crt, P::L>>, P::N>,
 }
 
 impl<P: ParameterSet> PublicParams<P> {
     /// Reproduce the public setup from a uniformly sampled public seed.
     pub fn from_seed(seed: &[u8; 32]) -> Self {
         let mut ctx = Aes256Ctr::new(seed, 0);
-        let mut pp_prime = LanesPublicParams {
-            B0: boxed_rows([LanesRqhat::default(); 22]),
-            b: boxed_rows([LanesRqhat::default(); 22]),
+        let mut pp_prime = lanes::PublicParams {
+            B0: boxed_rows([rqhat::Poly::default(); 22]),
+            b: boxed_rows([rqhat::Poly::default(); 22]),
         };
-        r_gen(&mut pp_prime, &mut ctx);
+        lanes::generate(&mut pp_prime, &mut ctx);
         let a_crt = Array::from_fn(|_| {
             let mut row = Array::default();
-            lav_sampler_rq_crt_1d(&mut row, &mut ctx);
+            sampler::rq_crt_1d(&mut row, &mut ctx);
             Box::new(row)
         });
         Self(Arc::new(Expanded {

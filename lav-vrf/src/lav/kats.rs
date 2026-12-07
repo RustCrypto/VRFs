@@ -2,7 +2,6 @@
 
 use super::*;
 use crate::rand_core::{TryCryptoRng, TryRng, UnwrapErr, utils::next_word_via_fill};
-use crate::rounding::RoundingProof;
 use std::{collections::BTreeMap, fmt::Debug, io::Read, str::FromStr, sync::Arc};
 
 const GAMMA_LEN: usize = 2 * 32;
@@ -252,13 +251,13 @@ fn verify_reference_proofs() {
             t: Array::default(),
         };
         kat.public_key(&mut key);
-        let mut output = Output(LanesPlusRq::default(), PhantomData);
-        let mut proof = Proof::<Lav128>(RoundingProof::default(), PhantomData);
+        let mut output = Output(rq::Poly::default(), PhantomData);
+        let mut proof = Proof::<Lav128>(rounding::Proof::default(), PhantomData);
         proof
             .0
             .pi
             .z
-            .resize(<Lav128 as ParameterSet>::L::USIZE, LanesPlusRq::default());
+            .resize(<Lav128 as ParameterSet>::L::USIZE, rq::Poly::default());
         proof.0.pi.lanes_proof.gamma.resize(GAMMA_LEN, 0);
         kat.output(&mut output, &mut proof);
 
@@ -374,7 +373,6 @@ fn packed_reference_proofs() {
 
 #[test]
 fn serialization_roundtrips_and_rejects_invalid_encodings() {
-    use crate::lanes_plus::lanes_plus_rq::LANES_PLUS_P;
     for kat in vectors(Mode::Load) {
         let params = PublicParams::<Lav128>::from_seed(&kat.seed("param_seed"));
         let mut vk = VerifyingKey {
@@ -393,7 +391,7 @@ fn serialization_roundtrips_and_rejects_invalid_encodings() {
         let from_coeffs = VerifyingKey::from_coefficients(&params, &coeffs).unwrap();
         assert_eq!(from_coeffs, vk);
 
-        let mut output = Output::<Lav128>(LanesPlusRq::default(), PhantomData);
+        let mut output = Output::<Lav128>(rq::Poly::default(), PhantomData);
         kat.coefficients("v", &mut output.0.poly);
         let out_bytes = output.to_bytes();
         assert_eq!(out_bytes.as_slice(), kat.coefficient_bytes("v"));
@@ -420,9 +418,9 @@ fn serialization_roundtrips_and_rejects_invalid_encodings() {
         Err(InvalidEncoding)
     );
 
-    // Non-canonical public key residue (`>= LANES_PLUS_P`).
+    // Non-canonical public key residue (`>= rq::P`).
     let mut non_canonical_vk = valid_vk_bytes;
-    non_canonical_vk[..4].copy_from_slice(&(LANES_PLUS_P as u32).to_le_bytes());
+    non_canonical_vk[..4].copy_from_slice(&(rq::P as u32).to_le_bytes());
     assert_eq!(
         VerifyingKey::from_bytes(&params, &non_canonical_vk),
         Err(InvalidEncoding)
@@ -440,7 +438,7 @@ fn serialization_roundtrips_and_rejects_invalid_encodings() {
         VerifyingKey::from_coefficients(&params, &bad_coeffs),
         Err(InvalidEncoding)
     );
-    bad_coeffs[0][0] = LANES_PLUS_P as i64;
+    bad_coeffs[0][0] = rq::P as i64;
     assert_eq!(
         VerifyingKey::from_coefficients(&params, &bad_coeffs),
         Err(InvalidEncoding)
@@ -456,16 +454,16 @@ fn serialization_roundtrips_and_rejects_invalid_encodings() {
         Err(InvalidEncoding)
     );
     let mut bad_out = [0u8; Output::<Lav128>::BYTE_LEN];
-    bad_out[..4].copy_from_slice(&(LANES_PLUS_P as u32).to_le_bytes());
+    bad_out[..4].copy_from_slice(&(rq::P as u32).to_le_bytes());
     assert_eq!(Output::<Lav128>::from_bytes(&bad_out), Err(InvalidEncoding));
     let mut coefficients = [0; 32];
     coefficients[0] = 1 << 31;
-    coefficients[31] = LANES_PLUS_P as i64 - 1;
+    coefficients[31] = rq::P as i64 - 1;
     let value = Output::<Lav128>::from_coefficients(&coefficients).unwrap();
     assert_eq!(value.as_coefficients(), &coefficients);
     assert_eq!(Output::from_bytes(&value.to_bytes()), Ok(value));
 
-    for invalid in [i64::MIN, -1, LANES_PLUS_P as i64, i64::MAX] {
+    for invalid in [i64::MIN, -1, rq::P as i64, i64::MAX] {
         coefficients[31] = invalid;
         assert_eq!(
             Output::<Lav128>::from_coefficients(&coefficients),

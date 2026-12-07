@@ -1,18 +1,18 @@
-use super::LANES_PLUS_Q0;
+use super::Q0;
 
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 #[repr(C)]
-pub struct LanesPlusRq {
+pub struct Poly {
     pub poly: [i64; 32],
 }
 #[derive(Copy, Clone, Default)]
 #[repr(C)]
-pub struct LanesPlusRqCrt {
+pub struct Crt {
     pub poly_q0: [i32; 32],
     pub poly_p: [i64; 32],
 }
-pub(crate) const LANES_PLUS_P: u64 = 2_281_701_377;
-const LANES_PLUS_Q: u64 = LANES_PLUS_Q0 * LANES_PLUS_P;
+pub(crate) const P: u64 = 2_281_701_377;
+const Q: u64 = Q0 * P;
 #[inline]
 fn con_sub(x: u64, q: u64) -> u64 {
     return x
@@ -26,7 +26,7 @@ fn con_add(x: u64, q: u64) -> u64 {
     return x.wrapping_add((x >> 63 as ::core::ffi::c_int).wrapping_neg() & q);
 }
 #[inline]
-fn lanes_plantard(
+fn plantard(
     a: u64,
     b: u64,
     r: u64,
@@ -37,79 +37,79 @@ fn lanes_plantard(
         >> 32 as ::core::ffi::c_int;
 }
 #[inline]
-fn lanes_plantard_const(
+fn plantard_const(
     a: u64,
     b: u64,
     q: u64,
 ) -> u64 {
-    return lanes_plantard(a, b, 1 as u64, q);
+    return plantard(a, b, 1 as u64, q);
 }
 #[inline]
-pub(crate) fn lanes_plus_modq0(a: u64) -> u64 {
-    return lanes_plantard_const(a, 302405640552615601 as u64, LANES_PLUS_Q0);
+pub(crate) fn modq0(a: u64) -> u64 {
+    return plantard_const(a, 302405640552615601 as u64, Q0);
 }
 #[inline]
-fn lanes_plus_modp_plantard(a: u64, b: u64) -> u64 {
-    return lanes_plantard(a, b, 5206161166958592001 as u64, LANES_PLUS_P);
+fn modp_plantard(a: u64, b: u64) -> u64 {
+    return plantard(a, b, 5206161166958592001 as u64, P);
 }
 #[inline]
-fn lanes_plus_modp_plantard_const(
+fn modp_plantard_const(
     a: u64,
     b: u64,
 ) -> u64 {
-    return lanes_plantard(a, b, 1 as u64, LANES_PLUS_P);
+    return plantard(a, b, 1 as u64, P);
 }
 #[inline]
-fn lanes_plus_modp_plantard_convert(a: u64) -> u64 {
-    return lanes_plantard_const(a, 12191446746712278813 as u64, LANES_PLUS_P);
+fn modp_plantard_convert(a: u64) -> u64 {
+    return plantard_const(a, 12191446746712278813 as u64, P);
 }
 #[inline]
-pub(crate) fn lanes_plus_modp(a: u64) -> u64 {
-    return lanes_plus_modp_plantard_convert(lanes_plus_modp_plantard(a, 1 as u64));
+pub(crate) fn modp(a: u64) -> u64 {
+    return modp_plantard_convert(modp_plantard(a, 1 as u64));
 }
 #[inline]
-fn lanes_plus_modp_then_convert(a: u64) -> u64 {
-    return lanes_plantard_const(
-        lanes_plus_modp_plantard(a, 1 as u64),
+fn modp_then_convert(a: u64) -> u64 {
+    return plantard_const(
+        modp_plantard(a, 1 as u64),
         17887517681337949457 as u64,
-        LANES_PLUS_P,
+        P,
     );
 }
 #[inline]
-fn lanes_plus_modq_crt_to_zz(
+fn modq_crt_to_zz(
     z_q0: u64,
     z_p: u64,
 ) -> u64 {
-    let x: u64 = lanes_plus_modq0(z_q0);
+    let x: u64 = modq0(z_q0);
     return x
         .wrapping_add(
-            LANES_PLUS_Q0
+            Q0
                 .wrapping_mul(
-                    lanes_plus_modp_plantard_convert(
-                        lanes_plantard_const(
-                            lanes_plus_modp_plantard(z_p, 1 as u64)
+                    modp_plantard_convert(
+                        plantard_const(
+                            modp_plantard(z_p, 1 as u64)
                                 .wrapping_sub(x)
-                                .wrapping_add(LANES_PLUS_P),
+                                .wrapping_add(P),
                             9157516120954838369 as u64,
-                            LANES_PLUS_P,
+                            P,
                         ),
                     ),
                 ),
         );
 }
 #[inline]
-fn lanes_plus_modq_crt_to_rounding(
+fn modq_crt_to_rounding(
     z_q0: u64,
     z_p: u64,
 ) -> u64 {
-    let x: u64 = lanes_plus_modq0(z_q0);
-    return lanes_plus_modp_plantard_convert(
-        lanes_plantard_const(
-            lanes_plus_modp_plantard(z_p, 1 as u64)
+    let x: u64 = modq0(z_q0);
+    return modp_plantard_convert(
+        plantard_const(
+            modp_plantard(z_p, 1 as u64)
                 .wrapping_sub(x)
-                .wrapping_add(LANES_PLUS_P),
+                .wrapping_add(P),
             9157516120954838369 as u64,
-            LANES_PLUS_P,
+            P,
         ),
     );
 }
@@ -122,7 +122,7 @@ fn rq0_mul(
     let mut z: [i32; 32] = [0 as ::core::ffi::c_int; 32];
     let mut a1: [i32; 16] = [0; 16];
     let mut b1: [i32; 16] = [0; 16];
-    let q0: u32 = LANES_PLUS_Q0.wrapping_mul(1889 as u64) as u32;
+    let q0: u32 = Q0.wrapping_mul(1889 as u64) as u32;
     for i in 0usize..16 {
         a1[i as usize] = a[i] - a[i + 16];
         b1[i as usize] = b[i + 16] - b[i];
@@ -158,7 +158,7 @@ fn rq0_mul(
                 ) as usize];
     }
     for i in 0usize..32 {
-        out[i] = lanes_plus_modq0(
+        out[i] = modq0(
             ((c[i as usize] - c[i.wrapping_add(32 as usize) as usize]) as u32)
                 .wrapping_add(q0) as u64,
         ) as i32;
@@ -271,23 +271,23 @@ fn rp_mul(
     ];
     let mut a1: [i64; 16] = [0; 16];
     let mut b1: [i64; 16] = [0; 16];
-    let p0: u64 = LANES_PLUS_P.wrapping_mul(64 as u64);
+    let p0: u64 = P.wrapping_mul(64 as u64);
     for i in 0usize..16 {
         a1[i as usize] = con_add(
             (a[i]
                 - a[i + 16]) as u64,
-            LANES_PLUS_P,
+            P,
         ) as i64;
         b1[i as usize] = con_add(
             (b[i + 16] - b[i]) as u64,
-            LANES_PLUS_P,
+            P,
         ) as i64;
     }
     for i in 0usize..16 {
         for j in 0usize..16 {
             c[i.wrapping_add(j) as usize] = (c[i.wrapping_add(j) as usize] as u64)
                 .wrapping_add(
-                    lanes_plus_modp_plantard(
+                    modp_plantard(
                         a[i] as u64,
                         b[j] as u64,
                     ),
@@ -296,14 +296,14 @@ fn rp_mul(
                 .wrapping_add(j)
                 .wrapping_add(32 as usize) as usize] as u64)
                 .wrapping_add(
-                    lanes_plus_modp_plantard(
+                    modp_plantard(
                         a[i + 16] as u64,
                         b[j + 16] as u64,
                     ),
                 ) as i64;
             z[i.wrapping_add(j) as usize] = (z[i.wrapping_add(j) as usize] as u64)
                 .wrapping_add(
-                    lanes_plus_modp_plantard(
+                    modp_plantard(
                         a1[i as usize] as u64,
                         b1[j as usize] as u64,
                     ),
@@ -328,7 +328,7 @@ fn rp_mul(
                 ) as usize];
     }
     for i in 0usize..32 {
-        out[i] = lanes_plus_modp(
+        out[i] = modp(
             ((c[i as usize] - c[i.wrapping_add(32 as usize) as usize]) as u64)
                 .wrapping_add(p0),
         ) as i64;
@@ -408,12 +408,12 @@ pub fn rp_ntt(a: &mut [i64; 32]) {
         as u64;
     for j in 0..t {
         let x = a[j as usize] as u64;
-        let u = lanes_plus_modp_plantard_const(
+        let u = modp_plantard_const(
             a[(j + t) as usize] as u64,
             ROOT[1 as ::core::ffi::c_int as usize],
         );
-        a[j as usize] = con_sub(x.wrapping_add(u), LANES_PLUS_P) as i64;
-        a[(j + t) as usize] = con_add(x.wrapping_sub(u), LANES_PLUS_P)
+        a[j as usize] = con_sub(x.wrapping_add(u), P) as i64;
+        a[(j + t) as usize] = con_add(x.wrapping_sub(u), P)
             as i64;
     }
     let mut m = 2 as u64;
@@ -424,15 +424,15 @@ pub fn rp_ntt(a: &mut [i64; 32]) {
             let j2 = j1.wrapping_add(t).wrapping_sub(1 as u64);
             for j in j1..=j2 {
                 let x = a[j as usize] as u64;
-                let u = lanes_plus_modp_plantard_const(
+                let u = modp_plantard_const(
                     a[(j + t) as usize] as u64,
                     ROOT[m.wrapping_add(i) as usize],
                 );
-                a[j as usize] = con_sub(x.wrapping_add(u), LANES_PLUS_P)
+                a[j as usize] = con_sub(x.wrapping_add(u), P)
                     as i64;
                 a[(j + t) as usize] = con_add(
                     x.wrapping_sub(u),
-                    LANES_PLUS_P,
+                    P,
                 ) as i64;
             }
         }
@@ -441,14 +441,14 @@ pub fn rp_ntt(a: &mut [i64; 32]) {
     for i in 0..m {
         let j = i << 1 as ::core::ffi::c_int;
         let x = a[j as usize] as u64;
-        let u = lanes_plus_modp_plantard_const(
+        let u = modp_plantard_const(
             a[(j + 1) as usize] as u64,
             ROOT[m.wrapping_add(i) as usize],
         );
-        a[j as usize] = con_sub(x.wrapping_add(u), LANES_PLUS_P) as i64;
+        a[j as usize] = con_sub(x.wrapping_add(u), P) as i64;
         a[(j + 1) as usize] = con_add(
             x.wrapping_sub(u),
-            LANES_PLUS_P,
+            P,
         ) as i64;
     }
 }
@@ -461,15 +461,15 @@ pub fn rp_intt(a: &mut [i64; 32]) {
         let x = con_sub(
             (a[j as usize] + a[(j + 1) as usize])
                 as u64,
-            LANES_PLUS_P,
+            P,
         );
         let y = con_add(
             (a[j as usize] - a[(j + 1) as usize])
                 as u64,
-            LANES_PLUS_P,
+            P,
         );
         a[j as usize] = x as i64;
-        a[(j + 1) as usize] = lanes_plus_modp_plantard_const(
+        a[(j + 1) as usize] = modp_plantard_const(
             y,
             ROOT_INV[h.wrapping_add(i) as usize],
         ) as i64;
@@ -484,15 +484,15 @@ pub fn rp_intt(a: &mut [i64; 32]) {
                 let x = con_sub(
                     (a[j as usize] + a[(j + t) as usize])
                         as u64,
-                    LANES_PLUS_P,
+                    P,
                 );
                 let y = con_add(
                     (a[j as usize] - a[(j + t) as usize])
                         as u64,
-                    LANES_PLUS_P,
+                    P,
                 );
                 a[j as usize] = x as i64;
-                a[(j + t) as usize] = lanes_plus_modp_plantard_const(
+                a[(j + t) as usize] = modp_plantard_const(
                     y,
                     ROOT_INV[h.wrapping_add(i) as usize],
                 ) as i64;
@@ -505,14 +505,14 @@ pub fn rp_intt(a: &mut [i64; 32]) {
     for j in 0..t {
         let x = con_sub(
             (a[j as usize] + a[(j + t) as usize]) as u64,
-            LANES_PLUS_P,
+            P,
         );
         let y = con_add(
             (a[j as usize] - a[(j + t) as usize]) as u64,
-            LANES_PLUS_P,
+            P,
         );
-        a[j as usize] = lanes_plus_modp_plantard_const(x, INV_N) as i64;
-        a[(j + t) as usize] = lanes_plus_modp_plantard_const(
+        a[j as usize] = modp_plantard_const(x, INV_N) as i64;
+        a[(j + t) as usize] = modp_plantard_const(
             y,
             ROOT_INV[1 as ::core::ffi::c_int as usize],
         ) as i64;
@@ -524,37 +524,37 @@ fn rp_pointwise_mul(
     b: &[i64; 32],
 ) {
     for i in 0usize..32 {
-        out[i] = lanes_plus_modp_plantard(
+        out[i] = modp_plantard(
             a[i] as u64,
             b[i] as u64,
         ) as i64;
     }
 }
-pub fn lanes_plus_rq_crt_mul(
-    out: &mut LanesPlusRqCrt,
-    a: &LanesPlusRqCrt,
-    b: &LanesPlusRqCrt,
+pub fn crt_mul(
+    out: &mut Crt,
+    a: &Crt,
+    b: &Crt,
 ) {
     rq0_mul(&mut out.poly_q0, &a.poly_q0, &b.poly_q0);
     rp_mul(&mut out.poly_p, &a.poly_p, &b.poly_p);
 }
-pub fn lanes_plus_rq_crt_mul_ntt(
-    out: &mut LanesPlusRqCrt,
-    a: &LanesPlusRqCrt,
-    b: &LanesPlusRqCrt,
+pub fn crt_mul_ntt(
+    out: &mut Crt,
+    a: &Crt,
+    b: &Crt,
 ) {
     rq0_mul(&mut out.poly_q0, &a.poly_q0, &b.poly_q0);
     rp_pointwise_mul(&mut out.poly_p, &a.poly_p, &b.poly_p);
 }
-pub fn lanes_plus_rq_crt_modq(a: &mut LanesPlusRqCrt) {
+pub fn crt_modq(a: &mut Crt) {
     for i in 0usize..32 {
-        a.poly_q0[i as usize] = lanes_plus_modq0(a.poly_q0[i as usize] as u64)
+        a.poly_q0[i as usize] = modq0(a.poly_q0[i as usize] as u64)
             as i32;
-        a.poly_p[i as usize] = lanes_plus_modp(a.poly_p[i as usize] as u64)
+        a.poly_p[i as usize] = modp(a.poly_p[i as usize] as u64)
             as i64;
     }
 }
-pub fn lanes_plus_rq_crt_add_assign_nomodq(a: &mut LanesPlusRqCrt, b: &LanesPlusRqCrt) {
+pub fn crt_add_assign_nomodq(a: &mut Crt, b: &Crt) {
     for i in 0..a.poly_q0.len() {
         a.poly_q0[i] += b.poly_q0[i];
         a.poly_p[i] += b.poly_p[i];
@@ -562,114 +562,114 @@ pub fn lanes_plus_rq_crt_add_assign_nomodq(a: &mut LanesPlusRqCrt, b: &LanesPlus
 }
 
 #[cfg(any(target_arch = "x86", target_arch = "x86_64", target_arch = "aarch64"))]
-pub fn lanes_plus_rq_crt_add_assign(a: &mut LanesPlusRqCrt, b: &LanesPlusRqCrt) {
-    lanes_plus_rq_crt_add_assign_nomodq(a, b);
-    lanes_plus_rq_crt_modq(a);
+pub fn crt_add_assign(a: &mut Crt, b: &Crt) {
+    crt_add_assign_nomodq(a, b);
+    crt_modq(a);
 }
 
-pub fn lanes_plus_rq_crt_sub_assign_nomodq(a: &mut LanesPlusRqCrt, b: &LanesPlusRqCrt) {
+pub fn crt_sub_assign_nomodq(a: &mut Crt, b: &Crt) {
     for i in 0..a.poly_q0.len() {
-        a.poly_q0[i] = ((a.poly_q0[i] - b.poly_q0[i]) as u64).wrapping_add(LANES_PLUS_Q0) as i32;
-        a.poly_p[i] = ((a.poly_p[i] - b.poly_p[i]) as u64).wrapping_add(LANES_PLUS_P) as i64;
+        a.poly_q0[i] = ((a.poly_q0[i] - b.poly_q0[i]) as u64).wrapping_add(Q0) as i32;
+        a.poly_p[i] = ((a.poly_p[i] - b.poly_p[i]) as u64).wrapping_add(P) as i64;
     }
 }
 
-pub fn lanes_plus_rq_crt_sub_assign(a: &mut LanesPlusRqCrt, b: &LanesPlusRqCrt) {
-    lanes_plus_rq_crt_sub_assign_nomodq(a, b);
-    lanes_plus_rq_crt_modq(a);
+pub fn crt_sub_assign(a: &mut Crt, b: &Crt) {
+    crt_sub_assign_nomodq(a, b);
+    crt_modq(a);
 }
 fn inner_product(
-    out: &mut LanesPlusRqCrt,
-    a: &[LanesPlusRqCrt],
-    b: &[LanesPlusRqCrt],
-    mul: impl Fn(&mut LanesPlusRqCrt, &LanesPlusRqCrt, &LanesPlusRqCrt),
+    out: &mut Crt,
+    a: &[Crt],
+    b: &[Crt],
+    mul: impl Fn(&mut Crt, &Crt, &Crt),
 ) {
     assert_eq!(a.len(), b.len(), "inner product dimensions must match");
     let mut terms = a.iter().zip(b);
     let Some((a0, b0)) = terms.next() else {
-        *out = LanesPlusRqCrt::default();
+        *out = Crt::default();
         return;
     };
     mul(out, a0, b0);
-    let mut term = LanesPlusRqCrt::default();
+    let mut term = Crt::default();
     for (a, b) in terms {
         mul(&mut term, a, b);
-        lanes_plus_rq_crt_add_assign_nomodq(out, &term);
+        crt_add_assign_nomodq(out, &term);
     }
 }
 
-pub fn lanes_plus_rq_crt_inner_product_nomodq(
-    out: &mut LanesPlusRqCrt,
-    a: &[LanesPlusRqCrt],
-    b: &[LanesPlusRqCrt],
+pub fn crt_inner_product_nomodq(
+    out: &mut Crt,
+    a: &[Crt],
+    b: &[Crt],
 ) {
-    inner_product(out, a, b, lanes_plus_rq_crt_mul);
+    inner_product(out, a, b, crt_mul);
 }
 
-pub fn lanes_plus_rq_crt_inner_product_nomodq_ntt(
-    out: &mut LanesPlusRqCrt,
-    a: &[LanesPlusRqCrt],
-    b: &[LanesPlusRqCrt],
+pub fn crt_inner_product_nomodq_ntt(
+    out: &mut Crt,
+    a: &[Crt],
+    b: &[Crt],
 ) {
-    inner_product(out, a, b, lanes_plus_rq_crt_mul_ntt);
+    inner_product(out, a, b, crt_mul_ntt);
 }
 
-pub fn lanes_plus_rq_crt_inner_product_ntt(
-    out: &mut LanesPlusRqCrt,
-    a: &[LanesPlusRqCrt],
-    b: &[LanesPlusRqCrt],
+pub fn crt_inner_product_ntt(
+    out: &mut Crt,
+    a: &[Crt],
+    b: &[Crt],
 ) {
-    lanes_plus_rq_crt_inner_product_nomodq_ntt(out, a, b);
-    lanes_plus_rq_crt_modq(out);
+    crt_inner_product_nomodq_ntt(out, a, b);
+    crt_modq(out);
 }
-pub fn lanes_plus_rq_to_crt(
-    out: &mut LanesPlusRqCrt,
-    in_0: &LanesPlusRq,
+pub fn to_crt(
+    out: &mut Crt,
+    in_0: &Poly,
 ) {
     for i in 0usize..32 {
         let x: u64 = con_add(
             in_0.poly[i as usize] as u64,
-            LANES_PLUS_Q,
+            Q,
         );
-        out.poly_q0[i as usize] = lanes_plus_modq0(x) as i32;
-        out.poly_p[i as usize] = lanes_plus_modp_then_convert(x) as i64;
+        out.poly_q0[i as usize] = modq0(x) as i32;
+        out.poly_p[i as usize] = modp_then_convert(x) as i64;
     }
 }
-pub fn lanes_plus_crt_to_rq(
-    out: &mut LanesPlusRq,
-    in_0: &LanesPlusRqCrt,
+pub fn from_crt(
+    out: &mut Poly,
+    in_0: &Crt,
 ) {
     for i in 0usize..32 {
-        out.poly[i as usize] = lanes_plus_modq_crt_to_zz(
+        out.poly[i as usize] = modq_crt_to_zz(
             in_0.poly_q0[i as usize] as u64,
             in_0.poly_p[i as usize] as u64,
         ) as i64;
     }
 }
-pub fn lanes_plus_crt_to_rounding(
-    out: &mut LanesPlusRq,
-    in_0: &LanesPlusRqCrt,
+pub fn crt_to_rounding(
+    out: &mut Poly,
+    in_0: &Crt,
 ) {
     for i in 0usize..32 {
-        out.poly[i as usize] = lanes_plus_modq_crt_to_rounding(
+        out.poly[i as usize] = modq_crt_to_rounding(
             in_0.poly_q0[i as usize] as u64,
             in_0.poly_p[i as usize] as u64,
         ) as i64;
     }
 }
-pub fn lanes_plus_rounding_mulq0_to_crt(
-    out: &mut LanesPlusRqCrt,
-    in_0: &LanesPlusRq,
+pub fn rounding_mulq0_to_crt(
+    out: &mut Crt,
+    in_0: &Poly,
 ) {
     for i in 0usize..32 {
         out.poly_q0[i as usize] = 0 as ::core::ffi::c_int as i32;
-        out.poly_p[i as usize] = lanes_plus_modp_then_convert(
-            LANES_PLUS_Q0.wrapping_mul(in_0.poly[i as usize] as u64),
+        out.poly_p[i as usize] = modp_then_convert(
+            Q0.wrapping_mul(in_0.poly[i as usize] as u64),
         ) as i64;
     }
 }
-pub fn lanes_plus_r_mul(a: &LanesPlusRq, b: &LanesPlusRq) -> LanesPlusRq {
-    let mut out = LanesPlusRq::default();
+pub fn mul(a: &Poly, b: &Poly) -> Poly {
+    let mut out = Poly::default();
     let mut c: [i64; 64] = [
         0 as ::core::ffi::c_int as i64,
         0,
@@ -829,10 +829,10 @@ pub fn lanes_plus_r_mul(a: &LanesPlusRq, b: &LanesPlusRq) -> LanesPlusRq {
     }
     out
 }
-pub fn lanes_plus_r_add(
-    out: &mut LanesPlusRq,
-    a: &LanesPlusRq,
-    b: &LanesPlusRq,
+pub fn add(
+    out: &mut Poly,
+    a: &Poly,
+    b: &Poly,
 ) {
     for i in 0usize..32 {
         out.poly[i as usize] = a.poly[i as usize] + b.poly[i as usize];

@@ -6,22 +6,18 @@
 //!
 //! [protocol notes]: https://github.com/RustCrypto/VRFs/blob/master/lav-vrf/COMPACT.md
 
-mod opening;
+mod commitment;
 
-pub(crate) use opening::{
+pub(crate) use commitment::{
     COEFFICIENTS, Hints, MAX_HINTS, Opening, RESPONSE_BOUND, STEP, recover_mask,
 };
 #[cfg(any(target_arch = "x86", target_arch = "x86_64", target_arch = "aarch64"))]
-pub(crate) use opening::{high_mask, make_hints, split_commitment};
+pub(crate) use commitment::{high_mask, make_hints, split_commitment};
 
 use crate::{
     Lav128, ParameterSet,
-    lanes::{
-        lanes_rqhat::{LanesRqhat, LanesRqhat16},
-        lanes_sampler::{lanes_sampler_c, lanes_sampler_rqhat, lanes_sampler_rqhat_1d},
-    },
-    lanes_plus::lanes_plus_rq::LanesPlusRq,
-    prg::aes256ctr::Aes256Ctr,
+    lanes::{plus::rq, rqhat, sampler},
+    prg::Aes256Ctr,
 };
 use shake::{ExtendableOutput, Shake256, Update};
 
@@ -68,13 +64,13 @@ fn finish(h: Shake256) -> [u8; 32] {
     out
 }
 
-fn outer_poly(h: &mut Shake256, poly: &LanesPlusRq) {
+fn outer_poly(h: &mut Shake256, poly: &rq::Poly) {
     for x in poly.poly {
         h.update(&x.to_le_bytes());
     }
 }
 
-fn inner_poly(h: &mut Shake256, poly: &LanesRqhat) {
+fn inner_poly(h: &mut Shake256, poly: &rqhat::Poly) {
     for x in poly.poly {
         h.update(&(x as u32).to_le_bytes());
     }
@@ -82,8 +78,8 @@ fn inner_poly(h: &mut Shake256, poly: &LanesRqhat) {
 
 pub(crate) fn statement(
     setup: &[u8; 32],
-    key: &[LanesPlusRq],
-    value: &LanesPlusRq,
+    key: &[rq::Poly],
+    value: &rq::Poly,
     msg: &[u8],
 ) -> [u8; 32] {
     let mut h = hash(b"statement");
@@ -104,7 +100,7 @@ pub(crate) fn coins(seed: &[u8; 32], statement: &[u8; 32]) -> [u8; 32] {
     finish(h)
 }
 
-pub(crate) fn inner_statement(outer: &[u8; 32], z: &[LanesPlusRq], f: &LanesPlusRq) -> [u8; 32] {
+pub(crate) fn inner_statement(outer: &[u8; 32], z: &[rq::Poly], f: &rq::Poly) -> [u8; 32] {
     let mut h = hash(b"inner");
     h.update(outer);
     for p in z {
@@ -116,9 +112,9 @@ pub(crate) fn inner_statement(outer: &[u8; 32], z: &[LanesPlusRq], f: &LanesPlus
 
 pub(crate) fn first_round(
     base: &[u8; 32],
-    t_n0: &LanesRqhat,
-    high: &[LanesRqhat; 7],
-    alpha: &mut [LanesRqhat],
+    t_n0: &rqhat::Poly,
+    high: &[rqhat::Poly; 7],
+    alpha: &mut [rqhat::Poly],
     gamma: &mut [i64],
 ) -> [u8; 32] {
     let mut h = hash(b"round1");
@@ -129,17 +125,17 @@ pub(crate) fn first_round(
     }
     let seed = finish(h);
     // ENS20 Fig. 3 samples both verifier challenges in the same move.
-    lanes_sampler_rqhat_1d(alpha, &mut Aes256Ctr::new(&seed, 0));
-    lanes_sampler_rqhat(gamma, &mut Aes256Ctr::new(&seed, 1));
+    sampler::rqhat_1d(alpha, &mut Aes256Ctr::new(&seed, 0));
+    sampler::rqhat(gamma, &mut Aes256Ctr::new(&seed, 1));
     seed
 }
 
 pub(crate) fn last_round(
     first: &[u8; 32],
-    t_n: &[LanesRqhat; 3],
-    h: &LanesRqhat,
-    v: &LanesRqhat,
-    v_prime: &LanesRqhat,
+    t_n: &[rqhat::Poly; 3],
+    h: &rqhat::Poly,
+    v: &rqhat::Poly,
+    v_prime: &rqhat::Poly,
 ) -> [u8; 32] {
     let mut state = hash(b"round2");
     state.update(first);
@@ -149,8 +145,8 @@ pub(crate) fn last_round(
     finish(state)
 }
 
-pub(crate) fn challenge(seed: &[u8; 32]) -> LanesRqhat16 {
-    let mut c = LanesRqhat16::default();
-    lanes_sampler_c(&mut c, &mut Aes256Ctr::new(seed, 2));
+pub(crate) fn challenge(seed: &[u8; 32]) -> rqhat::Poly16 {
+    let mut c = rqhat::Poly16::default();
+    sampler::c(&mut c, &mut Aes256Ctr::new(seed, 2));
     c
 }

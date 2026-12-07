@@ -1,6 +1,6 @@
 //! Portable Gaussian sampler.
 //!
-//! This is a lane-by-lane translation of `gaussian_avx` and must stay bit
+//! This is a lane-by-lane translation of the AVX2 backend and must stay bit
 //! identical to it. Each AVX2 operation maps to the scalar operation with the
 //! same IEEE 754 or two's-complement result. Where Rust and x86 differ, the
 //! x86 behavior is emulated without branching: variable shifts of 64 or more
@@ -15,13 +15,11 @@
 //! run in constant time.
 
 use super::{
-    aes256ctr::Aes256Ctr,
-    gaussian::{
-        CDT, EXP_COEFFS, K_PHIETA, K_PHIETA_M, K_S1, K_S2, REJ_MU, S2_UNIFORM_LIMIT,
-        S2_UNIFORM_WORDS, accept, barrett, inv_square, mod7, reduce_s2, rej_bernoulli_compare,
-        uniform_samples_and_signs,
-    },
+    CDT, EXP_COEFFS, K_PHIETA, K_PHIETA_M, K_S1, K_S2, REJ_MU, S2_UNIFORM_LIMIT,
+    S2_UNIFORM_WORDS, accept, barrett, inv_square, mod7, reduce_s2, rej_bernoulli_compare,
+    uniform_samples_and_signs,
 };
+use crate::prg::Aes256Ctr;
 
 // The pinned checkct toolchain exposes the same floor and fused multiply-add
 // implementations in core that the hosted f64 methods call.
@@ -113,7 +111,7 @@ fn bernoulli_sampler(x: U64x4, r: &[u8; 36], k_2_inv: f64) -> U64x4 {
     })
 }
 
-fn gaussian_sampler<const BYTES: usize, const WIDTH: usize, const K: u64, T>(
+fn sample<const BYTES: usize, const WIDTH: usize, const K: u64, T>(
     out: &mut [T],
     ctx: &mut Aes256Ctr,
     uniform_words: usize,
@@ -150,12 +148,12 @@ fn gaussian_sampler<const BYTES: usize, const WIDTH: usize, const K: u64, T>(
     }
 }
 
-pub fn gaussian_sampler_s1(out: &mut [i16], ctx: &mut Aes256Ctr) {
-    gaussian_sampler::<256, 1, K_S1, _>(out, ctx, 34, 252, mod7, |x| x as i16);
+pub fn sample_s1(out: &mut [i16], ctx: &mut Aes256Ctr) {
+    sample::<256, 1, K_S1, _>(out, ctx, 34, 252, mod7, |x| x as i16);
 }
 
-pub fn gaussian_sampler_s2(out: &mut [i16], ctx: &mut Aes256Ctr) {
-    gaussian_sampler::<256, 3, K_S2, _>(
+pub fn sample_s2(out: &mut [i16], ctx: &mut Aes256Ctr) {
+    sample::<256, 3, K_S2, _>(
         out,
         ctx,
         S2_UNIFORM_WORDS,
@@ -165,8 +163,8 @@ pub fn gaussian_sampler_s2(out: &mut [i16], ctx: &mut Aes256Ctr) {
     );
 }
 
-pub fn gaussian_sampler_phieta_m(out: &mut [i64], ctx: &mut Aes256Ctr) {
-    gaussian_sampler::<320, 5, K_PHIETA_M, _>(
+pub fn sample_phieta_m(out: &mut [i64], ctx: &mut Aes256Ctr) {
+    sample::<320, 5, K_PHIETA_M, _>(
         out,
         ctx,
         15,
@@ -176,8 +174,8 @@ pub fn gaussian_sampler_phieta_m(out: &mut [i64], ctx: &mut Aes256Ctr) {
     );
 }
 
-pub fn gaussian_sampler_phieta(out: &mut [i64], ctx: &mut Aes256Ctr) {
-    gaussian_sampler::<320, 5, K_PHIETA, _>(
+pub fn sample_phieta(out: &mut [i64], ctx: &mut Aes256Ctr) {
+    sample::<320, 5, K_PHIETA, _>(
         out,
         ctx,
         15,
@@ -261,7 +259,7 @@ mod reference_tests {
 mod tests {
     //! The portable backend must match the AVX2 backend bit for bit.
 
-    use super::{super::gaussian_avx as avx, *};
+    use super::{super::avx2, *};
 
     fn has_avx2() -> bool {
         is_x86_feature_detected!("avx2")
@@ -292,12 +290,12 @@ mod tests {
             unsafe fn(&mut [T], &mut Aes256Ctr),
         );
         let small: [Sampler<i16>; 2] = [
-            (gaussian_sampler_s1, avx::gaussian_sampler_s1),
-            (gaussian_sampler_s2, avx::gaussian_sampler_s2),
+            (sample_s1, avx2::sample_s1),
+            (sample_s2, avx2::sample_s2),
         ];
         let wide: [Sampler<i64>; 2] = [
-            (gaussian_sampler_phieta, avx::gaussian_sampler_phieta),
-            (gaussian_sampler_phieta_m, avx::gaussian_sampler_phieta_m),
+            (sample_phieta, avx2::sample_phieta),
+            (sample_phieta_m, avx2::sample_phieta_m),
         ];
         for seed in 0..64 {
             for (portable, simd) in small {
@@ -311,8 +309,8 @@ mod tests {
                 fn(i64, &mut Aes256Ctr) -> u64,
                 unsafe fn(i64, &mut Aes256Ctr) -> u64,
             ); 2] = [
-                (rej_phieta, avx::rej_phieta),
-                (rej_phieta_m, avx::rej_phieta_m),
+                (rej_phieta, avx2::rej_phieta),
+                (rej_phieta_m, avx2::rej_phieta_m),
             ];
             for (portable, simd) in rejections {
                 let (mut a, mut b) = (rng(seed), rng(seed));
@@ -357,7 +355,7 @@ mod tests {
         let random = (0..100_000).map(|i| (next_u64(&mut ctx) as i64 >> (i % 64)) as f64);
         for x in edges.into_iter().chain(specials).chain(random) {
             // SAFETY: `has_avx2` checked every target feature of the AVX2 backend.
-            let expected = unsafe { avx::cvt_i32(x) };
+            let expected = unsafe { avx2::cvt_i32(x) };
             assert_eq!(cvt_i32(x), expected, "{x}");
         }
     }
@@ -380,7 +378,7 @@ mod tests {
             ctx.fill(&mut r);
             let k_2_inv = k_2_invs[i as usize % 4];
             // SAFETY: `has_avx2` checked every target feature of the AVX2 backend.
-            let expected = unsafe { avx::bernoulli_lanes(x, &r, k_2_inv) };
+            let expected = unsafe { avx2::bernoulli_lanes(x, &r, k_2_inv) };
             assert_eq!(bernoulli_sampler(x, &r, k_2_inv), expected, "{x:?}");
 
             let r = r.first_chunk().unwrap();
@@ -391,7 +389,7 @@ mod tests {
                 let x = ((unit * 62.0 - 10.5) * (k * k) as f64) as i64;
                 let k_2_inv = inv_square(k);
                 // SAFETY: `has_avx2` checked every target feature of the AVX2 backend.
-                let expected = unsafe { avx::rej_bernoulli(x, r, k_2_inv) };
+                let expected = unsafe { avx2::rej_bernoulli(x, r, k_2_inv) };
                 assert_eq!(rej_bernoulli_sampler(x, r, k_2_inv), expected, "{x}");
             }
         }

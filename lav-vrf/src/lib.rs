@@ -21,12 +21,20 @@
 //! ```
 
 #![cfg_attr(lav_checkct, no_std)]
-#![cfg_attr(lav_checkct, feature(core_float_math))]
+#![cfg_attr(
+    all(
+        lav_checkct,
+        any(
+            target_arch = "aarch64",
+            all(test, any(target_arch = "x86", target_arch = "x86_64"))
+        )
+    ),
+    feature(core_float_math)
+)]
 
 extern crate alloc;
 
 mod lanes;
-mod lanes_plus;
 mod lav;
 mod prg;
 mod rounding;
@@ -36,7 +44,7 @@ pub mod hazmat;
 
 pub use crypto_common::{Generate, rand_core};
 pub use lav::{
-    lav::{Output, Proof, ProvingKey, VerifyingKey},
+    Output, Proof, ProvingKey, VerifyingKey,
     params::{Lav128, ParameterSet, PublicParams},
 };
 
@@ -81,5 +89,4 @@ impl core::error::Error for UnsupportedCpu {}
 
 #[cfg(lav_checkct)]
 #[doc(hidden)]
-#[path = "../checkct/hooks.rs"]
 pub mod checkct;
