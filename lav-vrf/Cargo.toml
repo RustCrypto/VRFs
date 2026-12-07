@@ -30,6 +30,7 @@ ctutils = "0.4.9"
 
 [features]
 experimental-packed = []
+hazmat = ["experimental-packed"]
 getrandom = ["crypto-common/getrandom"]
 
 [lints]

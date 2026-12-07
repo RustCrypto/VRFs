@@ -49,6 +49,8 @@ pub struct LanesUlp<'a> {
 #[derive(Clone, Default)]
 #[expect(non_snake_case, reason = "tN names the proof component in the reference vectors")]
 pub struct LanesProof {
+    #[cfg(feature = "hazmat")]
+    pub(crate) compact: crate::hazmat::Opening,
     pub tN: [LanesRqhat; 3],
     pub w: [LanesRqhat; 7],
     pub alpha: [LanesRqhat; 6],
@@ -59,9 +61,11 @@ pub struct LanesProof {
     pub c: LanesRqhat16,
     pub z: [LanesRqhat16; 22],
 }
-#[inline]
-fn check_rqhat_equal(a: &LanesRqhat, b: &LanesRqhat) -> i32 {
-    i32::from(a.poly == b.poly)
+
+pub(crate) enum InnerTranscript {
+    Reference,
+    #[cfg(feature = "hazmat")]
+    Compact([u8; 32]),
 }
 #[inline]
 fn con_add(x: u64, q: u64) -> u64 {
@@ -188,7 +192,9 @@ pub fn lanes_prove(
     m_alpha1: usize,
     m_alpha2: usize,
     ctx: &mut Aes256Ctr,
-) {
+    transcript: &InnerTranscript,
+    #[cfg(feature = "hazmat")] low: Option<&[LanesRqhat; 7]>,
+) -> bool {
     assert!(!ulp.A.is_empty() && ulp.A.len() == ulp.u.len());
     assert!(m_alpha1 <= m_alpha2 && m_alpha2 <= out.alpha.len());
     let mut g: LanesRqhat = LanesRqhat { poly: [0; 128] };
@@ -211,7 +217,12 @@ pub fn lanes_prove(
     }
     out.tN[0] = lanes_rqhat_inner_product_nomodqhat_b(&pp.b[6], &r_ntt, 6);
     out.tN[0] = lanes_rqhat_add(&out.tN[0], &g);
-    for i in 0usize..22 {
+    let start = match transcript {
+        InnerTranscript::Reference => 0,
+        #[cfg(feature = "hazmat")]
+        InnerTranscript::Compact(_) => 7,
+    };
+    for i in start..22 {
         gaussian_sampler_s2(&mut y[i].poly, ctx);
         for j in 0usize..128 {
             y_ntt[i as usize].poly[j as usize] = con_add(
@@ -227,24 +238,37 @@ pub fn lanes_prove(
     for i in 0usize..6 {
         b_y[i] = lanes_rqhat_inner_product_b(&pp.b[i], &y_ntt, i);
     }
+    out.gamma.resize(ulp.A.len(), 0);
+    let alpha = &mut out.alpha[..m_alpha2 - m_alpha1];
+    let round = match transcript {
+        InnerTranscript::Reference => {
+            lanes_sampler_rqhat_1d(alpha, ctx);
+            lanes_sampler_rqhat(&mut out.gamma, ctx);
+            InnerTranscript::Reference
+        }
+        #[cfg(feature = "hazmat")]
+        InnerTranscript::Compact(base) => {
+            let high = out.w.map(crate::hazmat::high_mask);
+            InnerTranscript::Compact(crate::hazmat::first_round(
+                base, &out.tN[0], &high, alpha, &mut out.gamma,
+            ))
+        }
+    };
     let mp_prove_in = LanesMpProverInput {
         m,
         m_alpha1,
         m_alpha2,
         b: &pp.b,
         r_ntt: &r_ntt,
-        ctx,
         y_ntt: &y_ntt,
         b_y: &b_y,
     };
     let mp_prove = LanesMpProof {
         tN: out.tN.last_chunk_mut().unwrap(),
-        alpha: &mut out.alpha,
+        alpha: &out.alpha,
         v: &mut out.v,
     };
     lanes_mp_prove(mp_prove, mp_prove_in);
-    out.gamma.resize(ulp.A.len(), 0);
-    lanes_sampler_rqhat(&mut out.gamma, ctx);
     for i in 0usize..192 {
         l_phi[i as usize] = lanes_modqhat_plantard(
             con_add(
@@ -366,24 +390,52 @@ pub fn lanes_prove(
         }
     }
     lanes_rqhat_modqhat(&mut out.v_prime);
-    lanes_sampler_c(&mut out.c, ctx);
+    match round {
+        InnerTranscript::Reference => lanes_sampler_c(&mut out.c, ctx),
+        #[cfg(feature = "hazmat")]
+        InnerTranscript::Compact(seed) => {
+            out.compact.seed = crate::hazmat::last_round(
+                &seed, &out.tN, &out.h, &out.v, &out.v_prime,
+            );
+            out.c = crate::hazmat::challenge(&out.compact.seed);
+        }
+    }
     for i in 0usize..22 {
         lanes_r_pspm(&mut out.z[i], &out.c, &com_sec.r[i]);
         lanes_r_add_assign(&mut out.z[i], &y[i]);
     }
+    #[cfg(feature = "hazmat")]
+    if let InnerTranscript::Compact(_) = transcript {
+        if response_norm2(&out.z[7..]) >= crate::hazmat::RESPONSE_BOUND {
+            return false;
+        }
+        let Some(hints) = crate::hazmat::make_hints(out, low.expect("rounded commitment")) else {
+            return false;
+        };
+        out.compact.hints = hints;
+    }
+    true
 }
-const Z_NORM2_BOUND: u64 = 403_616_040;
+pub(crate) const Z_NORM2_BOUND: u64 = 403_616_040;
+
+fn response_norm2(z: &[LanesRqhat16]) -> u64 {
+    z.iter()
+        .flat_map(|p| &p.poly)
+        .map(|&x| i64::from(x).pow(2) as u64)
+        .sum()
+}
+
 pub fn lanes_ver(
     pp: &LanesPublicParams,
-    lanes_mp_ver: fn(&LanesMpVerifierInput<'_>) -> ::core::ffi::c_int,
     ulp: &LanesUlp<'_>,
     com_pub: &LanesPublicCommitment,
     pi: &LanesProof,
     m_alpha1: usize,
     m_alpha2: usize,
+    transcript: &InnerTranscript,
 ) -> ::core::ffi::c_int {
     if ulp.A.is_empty()
-        || pi.gamma.len() != ulp.A.len()
+        || (matches!(transcript, InnerTranscript::Reference) && pi.gamma.len() != ulp.A.len())
         || ulp.u.len() != ulp.A.len()
         || m_alpha1 > m_alpha2
         || m_alpha2 > pi.alpha.len()
@@ -397,16 +449,12 @@ pub fn lanes_ver(
     let mut v_prime_rhs: LanesRqhat = LanesRqhat { poly: [0; 128] };
     let mut z_ntt: [LanesRqhat; 22] = [LanesRqhat { poly: [0; 128] }; 22];
     let mut b_z: [LanesRqhat; 6] = [LanesRqhat { poly: [0; 128] }; 6];
-    let mut z_norm2: i64 = 0 as i64;
-    for i in 0usize..22 {
-        for j in 0usize..128 {
-            z_norm2
-                += (pi.z[i as usize].poly[j as usize] as ::core::ffi::c_int
-                    * pi.z[i as usize].poly[j as usize] as ::core::ffi::c_int)
-                    as i64;
-        }
-    }
-    if z_norm2 as u64 >= Z_NORM2_BOUND {
+    let bound = match transcript {
+        InnerTranscript::Reference => Z_NORM2_BOUND,
+        #[cfg(feature = "hazmat")]
+        InnerTranscript::Compact(_) => crate::hazmat::RESPONSE_BOUND,
+    };
+    if response_norm2(&pi.z) >= bound {
         return 0 as ::core::ffi::c_int;
     }
     for i in 0usize..22 {
@@ -418,29 +466,52 @@ pub fn lanes_ver(
         }
         lanes_rqhat_ntt(&mut z_ntt[i]);
     }
+    let c = match transcript {
+        InnerTranscript::Reference => pi.c,
+        #[cfg(feature = "hazmat")]
+        InnerTranscript::Compact(_) => crate::hazmat::challenge(&pi.compact.seed),
+    };
     for i in 0usize..128 {
         c_ntt.poly[i as usize] = con_add(
-            pi.c.poly[i as usize] as u64,
+            c.poly[i as usize] as u64,
             LANES_QHAT,
         ) as i64;
     }
     lanes_rqhat_ntt(&mut c_ntt);
-    for i in 0usize..7 {
-        let b0_z = lanes_rqhat_inner_product_b0(&pp.B0[i], &z_ntt, i);
-        let buf = lanes_rqhat_mul(&c_ntt, &com_pub.t0[i]);
-        let buf = lanes_rqhat_add(&pi.w[i], &buf);
-        if check_rqhat_equal(&b0_z, &buf) == 0 {
-            return 0 as ::core::ffi::c_int;
+    #[cfg(feature = "hazmat")]
+    let (mut recovered_alpha, mut recovered_gamma);
+    let (alpha, gamma, round) = match transcript {
+        InnerTranscript::Reference => {
+            for i in 0..7 {
+                let b0_z = lanes_rqhat_inner_product_b0(&pp.B0[i], &z_ntt, i);
+                let ct = lanes_rqhat_mul(&c_ntt, &com_pub.t0[i]);
+                if b0_z.poly != lanes_rqhat_add(&pi.w[i], &ct).poly {
+                    return 0;
+                }
+            }
+            (&pi.alpha, &pi.gamma, InnerTranscript::Reference)
         }
-    }
+        #[cfg(feature = "hazmat")]
+        InnerTranscript::Compact(base) => {
+            let high = crate::hazmat::recover_mask(
+                pp, &com_pub.t0, &z_ntt, &c_ntt, &pi.compact.hints,
+            );
+            recovered_alpha = [LanesRqhat::default(); 6];
+            recovered_gamma = alloc::vec![0; ulp.A.len()];
+            let seed = crate::hazmat::first_round(
+                base, &pi.tN[0], &high, &mut recovered_alpha[..m_alpha2 - m_alpha1],
+                &mut recovered_gamma,
+            );
+            (&recovered_alpha, &recovered_gamma, InnerTranscript::Compact(seed))
+        }
+    };
     for i in 0usize..6 {
         b_z[i] = lanes_rqhat_inner_product_b(&pp.b[i], &z_ntt, i);
     }
     let mp_ver = LanesMpVerifierInput {
         t: &com_pub.t,
         tN: pi.tN.last_chunk().unwrap(),
-        alpha: &pi.alpha,
-        v: &pi.v,
+        alpha,
         m_alpha1,
         m_alpha2,
         c_ntt: &c_ntt,
@@ -448,7 +519,8 @@ pub fn lanes_ver(
         b: &pp.b,
         b_z: &b_z,
     };
-    if lanes_mp_ver(&mp_ver) == 0 {
+    let v = super::lanes_mp::lanes_mp_open(&mp_ver);
+    if matches!(transcript, InnerTranscript::Reference) && v.poly != pi.v.poly {
         return 0 as ::core::ffi::c_int;
     }
     for i in 0usize..128 {
@@ -465,7 +537,7 @@ pub fn lanes_ver(
                     as u64,
                 LANES_QHAT,
             ),
-            pi.gamma[0] as u64,
+            gamma[0] as u64,
         ) as i64;
         for j in 1..ulp.A.len() {
             l_phi[i as usize] = lanes_modqhat(
@@ -476,7 +548,7 @@ pub fn lanes_ver(
                                 ulp.A[j][i as usize] as u64,
                                 LANES_QHAT,
                             ),
-                            pi.gamma[j] as u64,
+                            gamma[j] as u64,
                         ),
                     ),
             ) as i64;
@@ -490,7 +562,7 @@ pub fn lanes_ver(
             ulp.u[0] as u64,
             LANES_QHAT,
         ),
-        pi.gamma[0] as u64,
+        gamma[0] as u64,
     ) as i64;
     for i in 1..ulp.A.len() {
         u_gamma = lanes_modqhat(
@@ -498,7 +570,7 @@ pub fn lanes_ver(
                 .wrapping_add(
                     lanes_modqhat_plantard(
                         con_add(ulp.u[i] as u64, LANES_QHAT),
-                        pi.gamma[i] as u64,
+                        gamma[i] as u64,
                     ),
                 ),
         ) as i64;
@@ -587,9 +659,15 @@ pub fn lanes_ver(
         ) as i64;
     }
     v_prime_rhs = lanes_rqhat_mul(&c_ntt, &v_prime_rhs);
-    v_prime_rhs = lanes_rqhat_add(&pi.v_prime, &v_prime_rhs);
-    if check_rqhat_equal(&v_prime_lhs, &v_prime_rhs) == 0 {
-        return 0 as ::core::ffi::c_int;
+    match round {
+        InnerTranscript::Reference => {
+            i32::from(v_prime_lhs.poly == lanes_rqhat_add(&pi.v_prime, &v_prime_rhs).poly)
+        }
+        #[cfg(feature = "hazmat")]
+        InnerTranscript::Compact(seed) => {
+            let v_prime = super::lanes_rqhat::lanes_rqhat_sub(&v_prime_lhs, &v_prime_rhs);
+            let expected = crate::hazmat::last_round(&seed, &pi.tN, &pi.h, &v, &v_prime);
+            i32::from(expected == pi.compact.seed)
+        }
     }
-    return 1 as ::core::ffi::c_int;
 }

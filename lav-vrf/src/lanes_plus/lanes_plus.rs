@@ -8,7 +8,7 @@ use super::lanes_plus_rq::{
     lanes_plus_rq_crt_inner_product_nomodq, lanes_plus_rq_crt_mul, lanes_plus_rq_crt_sub_assign,
     lanes_plus_rq_to_crt,
 };
-use crate::lanes::lanes::{LanesMpVerifierInput, lanes_gen, lanes_ver};
+use crate::lanes::lanes::{InnerTranscript, lanes_gen, lanes_ver};
 #[cfg(any(target_arch = "x86", target_arch = "x86_64", target_arch = "aarch64"))]
 use crate::{
     lanes::{
@@ -57,6 +57,8 @@ pub struct LanesPlusProof {
 /// Optional callback to append `rho_len` bytes to the LANES+ transcript.
 #[derive(Copy, Clone)]
 pub struct LanesPlusRho<'a> {
+    #[cfg(feature = "hazmat")]
+    pub statement: Option<[u8; 32]>,
     pub rho_len: usize,
     pub callback: &'a dyn Fn(&mut [u8], &[LanesPlusRqCrt]),
 }
@@ -136,8 +138,13 @@ fn hash(
     w_crt: &LanesPlusRqCrt,
     rho: Option<&LanesPlusRho<'_>>,
     rho_in: &[LanesPlusRqCrt],
-) {
+) -> [u8; 32] {
     let mut transcript = Vec::new();
+    #[cfg(feature = "hazmat")]
+    if let Some(statement) = rho.and_then(|r| r.statement.as_ref()) {
+        transcript.extend_from_slice(crate::hazmat::OUTER_DOMAIN);
+        transcript.extend_from_slice(statement);
+    }
     for row in pp.B0.iter().chain(pp.b.iter()) {
         for poly in row {
             for &coeff in &poly.poly {
@@ -178,6 +185,21 @@ fn hash(
         let sign = i64::from((byte >> 4) & 1);
         *coeff = (1 - 2 * sign) * magnitude;
     }
+    hash_out
+}
+
+fn inner_transcript(
+    digest: &[u8; 32],
+    proof: &LanesPlusProof,
+    rho: Option<&LanesPlusRho<'_>>,
+) -> InnerTranscript {
+    #[cfg(feature = "hazmat")]
+    if rho.is_some_and(|r| r.statement.is_some()) {
+        return InnerTranscript::Compact(crate::hazmat::inner_statement(digest, &proof.z, &proof.f));
+    }
+    #[cfg(not(feature = "hazmat"))]
+    let _ = (digest, proof, rho);
+    InnerTranscript::Reference
 }
 fn set_ulp_prime_fixed(
     l: &mut [[i64; 192]; 64],
@@ -229,7 +251,8 @@ pub fn lanes_plus_prove(
     com_sec: &LanesPlusSecretCommitment<'_>,
     ctx: &mut Aes256Ctr,
     rho: Option<&LanesPlusRho<'_>>,
-) {
+    #[cfg(feature = "hazmat")] low: Option<&[crate::lanes::lanes::LanesRqhat; 7]>,
+) -> bool {
     let mut u_crt: LanesPlusRqCrt = LanesPlusRqCrt {
         poly_q0: [0; 32],
         poly_p: [0; 32],
@@ -262,7 +285,7 @@ pub fn lanes_plus_prove(
         }
         lanes_plus_rq_crt_inner_product_nomodq(&mut w_crt, ulp.A_crt, &y_crt);
         lanes_plus_rq_crt_add_assign(&mut w_crt, &b_u_crt);
-        hash(&mut out.c, pp, ulp, com_pub, &w_crt, rho, &y_crt);
+        let digest = hash(&mut out.c, pp, ulp, com_pub, &w_crt, rho, &y_crt);
         for i in 0..dim_r {
             cr[i] = lanes_plus_r_mul(&out.c, &com_sec.r[i]);
             lanes_plus_r_add(&mut out.z[i], &y[i], &cr[i]);
@@ -282,16 +305,17 @@ pub fn lanes_plus_prove(
         }
         set_ulp_prime(&mut lanes_matrix, &mut lanes_u, &out.c, &out.f);
         let ulp_prime = LanesUlp { A: &lanes_matrix, u: &lanes_u };
-        lanes_prove(
+        let transcript = inner_transcript(&digest, out, rho);
+        return lanes_prove(
             &mut out.lanes_proof, pp, mp_prove, &ulp_prime, &com_sec.lanes_com_sec,
-            &lanes_s, 2, 6, ctx,
+            &lanes_s, 2, 6, ctx, &transcript,
+            #[cfg(feature = "hazmat")]
+            low,
         );
-        break;
     }
 }
 pub fn lanes_plus_ver(
     pp: &LanesPlusPublicParams,
-    mp_ver: fn(&LanesMpVerifierInput<'_>) -> ::core::ffi::c_int,
     ulp: &LanesPlusUlp<'_>,
     com_pub: &LanesPlusPublicCommitment,
     in_0: &LanesPlusProof,
@@ -350,7 +374,7 @@ pub fn lanes_plus_ver(
     lanes_plus_rq_crt_add_assign_nomodq(&mut w_prime_crt, &buf_crt);
     lanes_plus_rq_crt_mul(&mut buf_crt, &c_crt, ulp.t_crt);
     lanes_plus_rq_crt_sub_assign(&mut w_prime_crt, &buf_crt);
-    hash(&mut c_prime, pp, ulp, com_pub, &w_prime_crt, rho, &[]);
+    let digest = hash(&mut c_prime, pp, ulp, com_pub, &w_prime_crt, rho, &[]);
     for i in 0usize..32 {
         if in_0.c.poly[i as usize] != c_prime.poly[i as usize] {
             return 0 as ::core::ffi::c_int;
@@ -364,11 +388,11 @@ pub fn lanes_plus_ver(
     };
     return lanes_ver(
         pp,
-        mp_ver,
         &ulp_prime,
         com_pub,
         &in_0.lanes_proof,
         (6 as ::core::ffi::c_int - 4 as ::core::ffi::c_int) as usize,
         6 as usize,
+        &inner_transcript(&digest, in_0, rho),
     );
 }

@@ -19,6 +19,8 @@ pub(super) mod sealed {
 
     pub trait Sealed {
         type Repr: Clone + From<RoundingProof>;
+        #[cfg(feature = "hazmat")]
+        const COMPACT: bool = false;
 
         fn expand<'a>(
             proof: &'a Self::Repr,
