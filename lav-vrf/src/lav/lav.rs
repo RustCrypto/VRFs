@@ -2,7 +2,7 @@ use super::{
     lav_sampler::{lav_sampler_g_crt, lav_sampler_ternary_1d},
     params::{Expanded, Lav128, ParameterSet, PublicParams},
 };
-use crate::{Generate, InvalidProof, UnsupportedCpu};
+use crate::{Generate, InvalidEncoding, InvalidProof, UnsupportedCpu};
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 use crate::{
     lanes_plus::lanes_plus_rq::lanes_plus_rq_crt_inner_product_nomodq,
@@ -12,10 +12,11 @@ use crate::{
     lanes_plus::{
         lanes_plus::LanesPlusRho,
         lanes_plus_rq::{
-            LanesPlusRq, LanesPlusRqCrt, lanes_plus_crt_to_rounding, lanes_plus_crt_to_rq,
-            lanes_plus_rounding_mulq0_to_crt, lanes_plus_rq_crt_inner_product_nomodq_ntt,
-            lanes_plus_rq_crt_inner_product_ntt, lanes_plus_rq_crt_mul_ntt,
-            lanes_plus_rq_crt_sub_assign, lanes_plus_rq_to_crt, rp_intt, rp_ntt,
+            LANES_PLUS_P, LanesPlusRq, LanesPlusRqCrt, lanes_plus_crt_to_rounding,
+            lanes_plus_crt_to_rq, lanes_plus_rounding_mulq0_to_crt,
+            lanes_plus_rq_crt_inner_product_nomodq_ntt, lanes_plus_rq_crt_inner_product_ntt,
+            lanes_plus_rq_crt_mul_ntt, lanes_plus_rq_crt_sub_assign, lanes_plus_rq_to_crt, rp_intt,
+            rp_ntt,
         },
     },
     prg::aes256ctr::Aes256Ctr,
@@ -82,6 +83,40 @@ impl<P: ParameterSet> Generate for ProvingKey<P> {
     }
 }
 
+const POLY_BYTES: usize = 32 * core::mem::size_of::<u32>();
+
+fn check_canonical_poly(poly: &[i64; 32]) -> Result<(), InvalidEncoding> {
+    for &coeff in poly {
+        let value = u64::try_from(coeff).map_err(|_| InvalidEncoding)?;
+        if value >= LANES_PLUS_P {
+            return Err(InvalidEncoding);
+        }
+    }
+    Ok(())
+}
+
+fn encode_poly_le(poly: &[i64; 32], dst: &mut [u8]) {
+    debug_assert_eq!(dst.len(), POLY_BYTES);
+    for (chunk, &coeff) in dst.chunks_exact_mut(4).zip(poly) {
+        chunk.copy_from_slice(&(coeff as u32).to_le_bytes());
+    }
+}
+
+fn decode_poly_le(src: &[u8]) -> Result<LanesPlusRq, InvalidEncoding> {
+    if src.len() != POLY_BYTES {
+        return Err(InvalidEncoding);
+    }
+    let mut poly = [0i64; 32];
+    for (dst, chunk) in poly.iter_mut().zip(src.chunks_exact(4)) {
+        let value = u32::from_le_bytes(chunk.try_into().expect("4-byte chunk"));
+        if u64::from(value) >= LANES_PLUS_P {
+            return Err(InvalidEncoding);
+        }
+        *dst = i64::from(value);
+    }
+    Ok(LanesPlusRq { poly })
+}
+
 /// A LaV verifying key, including its public parameters.
 #[derive(Clone)]
 pub struct VerifyingKey<P: ParameterSet = Lav128> {
@@ -89,14 +124,57 @@ pub struct VerifyingKey<P: ParameterSet = Lav128> {
     t: Array<LanesPlusRq, P::N>,
 }
 
+impl<P: ParameterSet> PartialEq for VerifyingKey<P> {
+    fn eq(&self, other: &Self) -> bool {
+        self.params.seed() == other.params.seed() && self.t == other.t
+    }
+}
+
+impl<P: ParameterSet> Eq for VerifyingKey<P> {}
+
+impl<P: ParameterSet> core::fmt::Debug for VerifyingKey<P> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("VerifyingKey")
+            .field("param_seed", self.params.seed())
+            .finish_non_exhaustive()
+    }
+}
+
 /// The deterministic VRF value for a key and message.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Output<P: ParameterSet = Lav128>(LanesPlusRq, PhantomData<P>);
 
 impl<P: ParameterSet> Output<P> {
+    /// Length of a serialized [`Output`] in bytes (`32 * 4 = 128`).
+    pub const BYTE_LEN: usize = POLY_BYTES;
+
     /// Return the 32 coefficients of the rounded VRF value in reference order.
     pub fn as_coefficients(&self) -> &[i64; 32] {
         &self.0.poly
+    }
+
+    /// Construct an [`Output`] from 32 canonical coefficients in reference order.
+    ///
+    /// # Errors
+    /// Returns [`InvalidEncoding`] if any coefficient is negative or `>= LANES_PLUS_P`.
+    pub fn from_coefficients(coeffs: &[i64; 32]) -> Result<Self, InvalidEncoding> {
+        check_canonical_poly(coeffs)?;
+        Ok(Self(LanesPlusRq { poly: *coeffs }, PhantomData))
+    }
+
+    /// Encode this [`Output`] as 128 bytes of little-endian canonical `u32` coefficients.
+    pub fn to_bytes(&self) -> [u8; POLY_BYTES] {
+        let mut bytes = [0u8; POLY_BYTES];
+        encode_poly_le(&self.0.poly, &mut bytes);
+        bytes
+    }
+
+    /// Parse an [`Output`] from 128 bytes of little-endian canonical `u32` coefficients.
+    ///
+    /// # Errors
+    /// Returns [`InvalidEncoding`] if the slice length is wrong or any residue is non-canonical.
+    pub fn from_bytes(bytes: &[u8]) -> Result<Self, InvalidEncoding> {
+        Ok(Self(decode_poly_le(bytes)?, PhantomData))
     }
 }
 
@@ -224,9 +302,71 @@ pub(super) fn lav_eval_avx2<P: ParameterSet>(
 }
 
 impl<P: ParameterSet> VerifyingKey<P> {
+    /// Length of a serialized [`VerifyingKey`] in bytes (`P::N * 32 * 4`).
+    pub const BYTE_LEN: usize = P::N::USIZE * POLY_BYTES;
+
     /// Borrow the public setup used to generate this key.
     pub fn public_params(&self) -> &PublicParams<P> {
         &self.params
+    }
+
+    /// Iterate over the `P::N` coefficient arrays of the rounded public key `t`
+    /// in reference order.
+    pub fn as_coefficients(&self) -> impl ExactSizeIterator<Item = &[i64; 32]> {
+        self.t.iter().map(|p| &p.poly)
+    }
+
+    /// Reconstruct a [`VerifyingKey`] from `params` and `P::N` canonical coefficient arrays.
+    ///
+    /// # Errors
+    /// Returns [`InvalidEncoding`] if `coeffs.len() != P::N` or any coefficient is
+    /// negative or `>= LANES_PLUS_P`.
+    pub fn from_coefficients(
+        params: &PublicParams<P>,
+        coeffs: &[[i64; 32]],
+    ) -> Result<Self, InvalidEncoding> {
+        if coeffs.len() != P::N::USIZE {
+            return Err(InvalidEncoding);
+        }
+        let mut t = Array::<LanesPlusRq, P::N>::default();
+        for (dst, src) in t.iter_mut().zip(coeffs) {
+            check_canonical_poly(src)?;
+            dst.poly = *src;
+        }
+        Ok(Self {
+            params: params.clone(),
+            t,
+        })
+    }
+
+    /// Encode the rounded public key `t` as `P::N * 32 * 4` bytes of little-endian
+    /// canonical `u32` coefficients in reference order.
+    pub fn to_bytes(&self) -> Vec<u8> {
+        let mut bytes = vec![0u8; Self::BYTE_LEN];
+        for (dst, poly) in bytes.chunks_exact_mut(POLY_BYTES).zip(&self.t) {
+            encode_poly_le(&poly.poly, dst);
+        }
+        bytes
+    }
+
+    /// Reconstruct a [`VerifyingKey`] from `params` and `Self::BYTE_LEN` bytes of
+    /// little-endian canonical `u32` coefficients.
+    ///
+    /// # Errors
+    /// Returns [`InvalidEncoding`] if `bytes.len() != Self::BYTE_LEN` or any residue
+    /// is non-canonical.
+    pub fn from_bytes(params: &PublicParams<P>, bytes: &[u8]) -> Result<Self, InvalidEncoding> {
+        if bytes.len() != Self::BYTE_LEN {
+            return Err(InvalidEncoding);
+        }
+        let mut t = Array::<LanesPlusRq, P::N>::default();
+        for (dst, chunk) in t.iter_mut().zip(bytes.chunks_exact(POLY_BYTES)) {
+            *dst = decode_poly_le(chunk)?;
+        }
+        Ok(Self {
+            params: params.clone(),
+            t,
+        })
     }
 
     /// Verify the claimed VRF output for `msg`.

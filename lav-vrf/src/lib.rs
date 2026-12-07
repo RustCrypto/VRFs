@@ -47,6 +47,18 @@ impl core::fmt::Display for InvalidProof {
 
 impl core::error::Error for InvalidProof {}
 
+/// A verifying key or VRF output encoding had an invalid length or non-canonical residue.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct InvalidEncoding;
+
+impl core::fmt::Display for InvalidEncoding {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str("invalid LaV key or output encoding")
+    }
+}
+
+impl core::error::Error for InvalidEncoding {}
+
 /// The CPU lacks a feature required for LaV proof generation.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct UnsupportedCpu;
