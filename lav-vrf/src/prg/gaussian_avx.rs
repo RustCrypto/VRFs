@@ -1,4 +1,10 @@
-use crate::prg::aes256ctr::Aes256Ctr;
+use super::{
+    aes256ctr::Aes256Ctr,
+    gaussian::{
+        CDT, EXP_COEFFS, K_PHIETA, K_PHIETA_M, K_S1, K_S2, REJ_MU, accept, barrett, inv_square,
+        mod7, rej_bernoulli_compare, uniform_samples_and_signs,
+    },
+};
 
 use arch::{
     __m128d, __m128i, __m256d, __m256i, _mm_add_epi64, _mm_add_sd, _mm_castpd_si128,
@@ -14,52 +20,6 @@ use arch::{
 use core::arch::x86 as arch;
 #[cfg(target_arch = "x86_64")]
 use core::arch::x86_64 as arch;
-
-#[inline]
-fn con_sub(x: u64, q: u64) -> u64 {
-    return x
-        .wrapping_sub(
-            (1 as u64 ^ x.wrapping_sub(q) >> 63 as ::core::ffi::c_int)
-                .wrapping_neg() & q,
-        );
-}
-
-// Low and high 63-bit limbs of the cumulative distribution thresholds.
-const CDT: &[[i64; 2]; 9] = &[
-    [2200310400551559144, 3327841033070651387],
-    [7912151619254726620, 380075531178589176],
-    [5167367257772081627, 11604843442081400],
-    [5081592746475748971, 90134450315532],
-    [6522074513864805092, 175786317361],
-    [2579734681240182346, 85801740],
-    [8175784047440310133, 10472],
-    [2947787991558061753, 0],
-    [22489665999543, 0],
-];
-
-// Reference coefficients for 2^x on [0, 1], in descending degree order.
-const EXP_COEFFS: &[f64; 10] = &[
-    f64::from_bits(0x3e83_3b70_ffa2_c5d4),
-    f64::from_bits(0x3eb4_a480_fda7_e6e1),
-    f64::from_bits(0x3ef0_1b25_4493_363f),
-    f64::from_bits(0x3f24_2e0e_0aa2_73cc),
-    f64::from_bits(0x3f55_d8a2_334e_d31b),
-    f64::from_bits(0x3f83_b2aa_56db_0f1a),
-    f64::from_bits(0x3fac_6b08_e11f_c57e),
-    f64::from_bits(0x3fce_bfbd_ff55_6072),
-    f64::from_bits(0x3fe6_2e42_fefa_7fe6),
-    1.0,
-];
-
-const K_S1: u64 = 7;
-const K_S2: u64 = 308;
-const K_PHIETA_M: u64 = 1_227_652;
-const K_PHIETA: u64 = 258_812;
-const REJ_MU: f64 = (1.0 + 1.0 / (2.0 * 12.0 * 12.0)) / core::f64::consts::LN_2;
-
-const fn inv_square(k: u64) -> f64 {
-    1.0 / (k * k) as f64
-}
 
 #[inline]
 #[target_feature(enable = "avx2")]
@@ -165,40 +125,6 @@ fn bernoulli_sampler(
     let k = _mm256_and_si256(vr_lt_vres_mantissa, vr_lt_vres_exponent);
     _mm256_or_si256(k, vres_eq_1)
 }
-#[inline]
-fn mod7(a: u64) -> u64 {
-    let c = (a as u16).wrapping_mul(9363);
-    u64::from((((c >> 8) + 1) * 7) >> 8)
-}
-
-#[inline]
-fn barrett(x: u64, b: u64, shift: usize, q: u64) -> u64 {
-    con_sub(x.wrapping_sub((x.wrapping_mul(b) >> shift).wrapping_mul(q)), q)
-}
-
-fn uniform_samples_and_signs<const WIDTH: usize>(
-    bytes: &[u8],
-    uniform_words: usize,
-    limit: u64,
-    reduce: impl Fn(u64) -> u64,
-) -> Option<([u64; 8], u8)> {
-    let (draws, tail) = bytes.split_at(uniform_words * WIDTH);
-    let mut draws = draws.chunks_exact(WIDTH);
-    let mut samples = [0; 8];
-    for sample in &mut samples {
-        loop {
-            let mut word = [0; 8];
-            word[..WIDTH].copy_from_slice(draws.next()?);
-            let x = u64::from_le_bytes(word);
-            if x < limit {
-                *sample = reduce(x);
-                break;
-            }
-        }
-    }
-    Some((samples, tail[0]))
-}
-
 #[target_feature(enable = "avx2,fma")]
 fn gaussian_sampler<const BYTES: usize, const WIDTH: usize, const K: u64, T>(
     out: &mut [T],
@@ -231,16 +157,8 @@ fn gaussian_sampler<const BYTES: usize, const WIDTH: usize, const K: u64, T>(
             let b_in = _mm256_mul_epu32(_mm256_add_epi64(z, x), y);
             let b = bernoulli_sampler(b_in, bernoulli.try_into().unwrap(), k_2_inv);
             for (z, mask) in to_words(z).into_iter().zip(to_words(b)) {
-                let sign = u64::from(signs & 1);
-                signs >>= 1;
-                // Accept zero for only one of its two possible signs.
-                if (mask >> 63 != 0) & ((z | sign) != 0) {
-                    let sign_mask = sign.wrapping_neg();
-                    out[written] = cast((z ^ sign_mask).wrapping_sub(sign_mask));
-                    written += 1;
-                    if written == out.len() {
-                        return;
-                    }
+                if accept(out, &mut written, z, mask, &mut signs, &cast) {
+                    return;
                 }
             }
         }
@@ -310,33 +228,7 @@ fn rej_bernoulli_sampler(
         vsum = _mm_add_sd(_mm_mul_sd(vsum, vx_2), _mm_set_sd(coefficient));
     }
     let vres = _mm_add_epi64(vt, _mm_castpd_si128(vsum));
-    let res = low_u64(vres);
-    let res_mantissa = res
-        & (((1 as ::core::ffi::c_longlong) << 52 as ::core::ffi::c_int)
-            - 1 as ::core::ffi::c_longlong) as u64
-        | ((1 as ::core::ffi::c_longlong) << 52 as ::core::ffi::c_int) as u64;
-    let res_exponent = ((8 as ::core::ffi::c_int * 8 as ::core::ffi::c_int
-        - (52 as ::core::ffi::c_int + 1 as ::core::ffi::c_int)
-        - 1023 as ::core::ffi::c_int + 1 as ::core::ffi::c_int) as u64)
-        .wrapping_add(res >> 52 as ::core::ffi::c_int);
-    let r1 = u64::from_le_bytes(*r);
-    let r_mantissa = r1
-        & (((1 as ::core::ffi::c_longlong)
-            << 52 as ::core::ffi::c_int + 1 as ::core::ffi::c_int)
-            - 1 as ::core::ffi::c_longlong) as u64;
-    let r_exponent = r1 >> 52 as ::core::ffi::c_int + 1 as ::core::ffi::c_int;
-    return (res
-        .wrapping_sub(
-            ((1023 as ::core::ffi::c_longlong) << 52 as ::core::ffi::c_int) as u64,
-        )
-        | (((1023 as ::core::ffi::c_longlong) << 52 as ::core::ffi::c_int) as u64)
-            .wrapping_sub(res))
-        & (((1 as ::core::ffi::c_longlong) << 63 as ::core::ffi::c_int) as u64
-            ^ r_mantissa.wrapping_sub(res_mantissa)
-                & r_exponent
-                    .wrapping_sub(
-                        ((1 as ::core::ffi::c_longlong) << res_exponent) as u64,
-                    ));
+    rej_bernoulli_compare(low_u64(vres), r)
 }
 #[target_feature(enable = "sse4.1")]
 fn rej(x: i64, v_k_2_inv: __m128d, ctx: &mut Aes256Ctr) -> u64 {
@@ -357,29 +249,27 @@ pub fn rej_phieta(x: i64, ctx: &mut Aes256Ctr) -> u64 {
     rej(x, _mm_set_sd(const { inv_square(K_PHIETA) }), ctx)
 }
 
+/// Lane-wise view of [`bernoulli_sampler`] for comparison with the portable backend.
 #[cfg(test)]
-mod tests {
-    use super::uniform_samples_and_signs;
-
-    #[test]
-    fn s2_uniform_draws_stop_at_the_sign_byte() {
-        const WORDS: usize = 17;
-        const LIMIT: u64 = 16_777_068;
-        // The S2 tail has seventeen 24-bit draws, one sign byte, and four padding bytes.
-        let mut tail = [0; 56];
-        tail[..3 * WORDS].fill(0xff);
-        tail[3 * WORDS] = 0xa5;
-        let expected = core::array::from_fn(|i| 0x01_0200 + i as u64);
-        for (draw, x) in tail.chunks_exact_mut(3).take(7).zip(expected) {
-            draw.copy_from_slice(&x.to_le_bytes()[..3]);
-        }
-        assert_eq!(uniform_samples_and_signs::<3>(&tail, WORDS, LIMIT, |x| x), None);
-
-        // The final complete draw supplies the eighth value and leaves the sign byte intact.
-        tail[3 * (WORDS - 1)..3 * WORDS].copy_from_slice(&expected[7].to_le_bytes()[..3]);
-        assert_eq!(
-            uniform_samples_and_signs::<3>(&tail, WORDS, LIMIT, |x| x),
-            Some((expected, 0xa5))
-        );
+#[target_feature(enable = "avx2,fma")]
+pub(super) fn bernoulli_lanes(x: [u64; 4], r: &[u8; 36], k_2_inv: f64) -> [u64; 4] {
+    let mut bytes = [0; 32];
+    for (chunk, word) in bytes.chunks_exact_mut(8).zip(x) {
+        chunk.copy_from_slice(&word.to_le_bytes());
     }
+    to_words(bernoulli_sampler(load_le(&bytes), r, _mm256_set1_pd(k_2_inv)))
+}
+
+/// Scalar view of [`rej_bernoulli_sampler`] for comparison with the portable backend.
+#[cfg(test)]
+#[target_feature(enable = "sse4.1")]
+pub(super) fn rej_bernoulli(x: i64, r: &[u8; 8], k_2_inv: f64) -> u64 {
+    rej_bernoulli_sampler(x, r, _mm_set_sd(k_2_inv))
+}
+
+/// Low 32 bits of `_mm_cvtpd_epi32` for comparison with the portable backend.
+#[cfg(test)]
+#[target_feature(enable = "sse4.1")]
+pub(super) fn cvt_i32(x: f64) -> u32 {
+    low_u64(_mm_cvtpd_epi32(_mm_set_sd(x))) as u32
 }

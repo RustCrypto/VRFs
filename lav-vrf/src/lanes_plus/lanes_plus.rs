@@ -1,6 +1,6 @@
 use super::LANES_PLUS_Q0;
 
-#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+#[cfg(any(target_arch = "x86", target_arch = "x86_64", target_arch = "aarch64"))]
 use super::lanes_plus_rq::lanes_plus_rq_crt_add_assign;
 use super::lanes_plus_rq::{
     lanes_plus_r_add, lanes_plus_r_mul, lanes_plus_rq_crt_add_assign_nomodq,
@@ -8,13 +8,13 @@ use super::lanes_plus_rq::{
     lanes_plus_rq_to_crt,
 };
 use crate::lanes::lanes::{LanesMpVerifierInput, lanes_gen, lanes_ver};
-#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+#[cfg(any(target_arch = "x86", target_arch = "x86_64", target_arch = "aarch64"))]
 use crate::{
     lanes::{
         lanes::{LanesSecretCommitment, lanes_com, lanes_prove},
         lanes_mp::{LanesMpProof, LanesMpProverInput},
     },
-    prg::gaussian_avx::{
+    prg::gaussian::{
         gaussian_sampler_phieta, gaussian_sampler_phieta_m, rej_phieta, rej_phieta_m,
     },
 };
@@ -28,7 +28,7 @@ pub use crate::prg::aes256ctr::Aes256Ctr;
 
 pub type LanesPlusPublicParams = LanesPublicParams;
 pub type LanesPlusPublicCommitment = LanesPublicCommitment;
-#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+#[cfg(any(target_arch = "x86", target_arch = "x86_64", target_arch = "aarch64"))]
 #[derive(Copy, Clone)]
 pub struct LanesPlusSecretCommitment<'a> {
     pub lanes_com_sec: LanesSecretCommitment,
@@ -86,15 +86,18 @@ pub fn lanes_plus_gen(pp: &mut LanesPlusPublicParams, ctx: &mut Aes256Ctr) {
     lanes_gen(pp, ctx);
 }
 #[inline]
-#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+#[cfg(any(target_arch = "x86", target_arch = "x86_64", target_arch = "aarch64"))]
 fn build_lanes_m(s: &mut [i64; 192], u: &LanesPlusRq, m: &LanesPlusRq, v: &[i64; 128]) {
     s[..32].copy_from_slice(&u.poly);
     s[32..64].copy_from_slice(&m.poly);
     s[64..].copy_from_slice(v);
 }
 /// Requires AVX2 and FMA.
-#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
-#[target_feature(enable = "avx2,fma")]
+#[cfg(any(target_arch = "x86", target_arch = "x86_64", target_arch = "aarch64"))]
+#[cfg_attr(
+    any(target_arch = "x86", target_arch = "x86_64"),
+    target_feature(enable = "avx2,fma")
+)]
 pub fn lanes_plus_com(
     pub_0: &mut LanesPlusPublicCommitment,
     sec: &mut LanesPlusSecretCommitment<'_>,
@@ -107,7 +110,7 @@ pub fn lanes_plus_com(
     lanes_com(pub_0, &mut sec.lanes_com_sec, pp, &s, ctx);
 }
 #[inline]
-#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+#[cfg(any(target_arch = "x86", target_arch = "x86_64", target_arch = "aarch64"))]
 fn rej(
     z: &[LanesPlusRq],
     c: &[LanesPlusRq],
@@ -211,8 +214,11 @@ fn set_ulp_prime(
 pub(crate) const PHIETA_M_SIGMA_6: u64 = 6_256_029;
 pub(crate) const PHIETA_SIGMA_6: u64 = 1_318_888;
 /// Requires AVX2, FMA, and SSE4.1.
-#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
-#[target_feature(enable = "avx2,fma,sse4.1")]
+#[cfg(any(target_arch = "x86", target_arch = "x86_64", target_arch = "aarch64"))]
+#[cfg_attr(
+    any(target_arch = "x86", target_arch = "x86_64"),
+    target_feature(enable = "avx2,fma,sse4.1")
+)]
 pub fn lanes_plus_prove(
     out: &mut LanesPlusProof,
     pp: &LanesPlusPublicParams,

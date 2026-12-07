@@ -65,7 +65,7 @@ pub struct UnsupportedCpu;
 
 impl core::fmt::Display for UnsupportedCpu {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        f.write_str("LaV proof generation requires AVX2, FMA, and SSE4.1")
+        f.write_str("LaV proof generation requires AArch64, or x86 with AVX2, FMA, and SSE4.1")
     }
 }
 

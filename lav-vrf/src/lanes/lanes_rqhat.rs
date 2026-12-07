@@ -558,7 +558,7 @@ pub fn lanes_rqhat_inner_product_b(
     lanes_rqhat_modqhat(&mut sum);
     sum
 }
-#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+#[cfg(any(target_arch = "x86", target_arch = "x86_64", target_arch = "aarch64"))]
 pub fn lanes_r_pspm(
     u: &mut LanesRqhat16,
     c: &LanesRqhat16,
@@ -844,7 +844,7 @@ pub fn lanes_r_pspm(
             as i16;
     }
 }
-#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+#[cfg(any(target_arch = "x86", target_arch = "x86_64", target_arch = "aarch64"))]
 pub fn lanes_r_add_assign(a: &mut LanesRqhat16, b: &LanesRqhat16) {
     for (x, y) in a.poly.iter_mut().zip(&b.poly) {
         *x = x.wrapping_add(*y);

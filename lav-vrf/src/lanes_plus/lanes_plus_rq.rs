@@ -561,7 +561,7 @@ pub fn lanes_plus_rq_crt_add_assign_nomodq(a: &mut LanesPlusRqCrt, b: &LanesPlus
     }
 }
 
-#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+#[cfg(any(target_arch = "x86", target_arch = "x86_64", target_arch = "aarch64"))]
 pub fn lanes_plus_rq_crt_add_assign(a: &mut LanesPlusRqCrt, b: &LanesPlusRqCrt) {
     lanes_plus_rq_crt_add_assign_nomodq(a, b);
     lanes_plus_rq_crt_modq(a);

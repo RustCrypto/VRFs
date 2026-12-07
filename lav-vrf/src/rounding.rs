@@ -1,4 +1,4 @@
-#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+#[cfg(any(target_arch = "x86", target_arch = "x86_64", target_arch = "aarch64"))]
 use crate::{
     lanes::{
         lanes::{LanesRqhat16, LanesSecretCommitment},
@@ -44,7 +44,7 @@ pub struct RoundingProof {
 pub fn r_gen(pp: &mut RoundingPublicParams, ctx: &mut Aes256Ctr) {
     lanes_plus_gen(pp, ctx);
 }
-#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+#[cfg(any(target_arch = "x86", target_arch = "x86_64", target_arch = "aarch64"))]
 const Q0_DECOMP: &[[i8; 4]; LANES_PLUS_Q0 as usize] = &[
     [-1, -1, -1, -1],
     [0, -1, -1, -1],
@@ -110,7 +110,7 @@ const Q0_DECOMP: &[[i8; 4]; LANES_PLUS_Q0 as usize] = &[
 ];
 const GADGET: [i64; 4] = [1, 3, 9, 17];
 
-#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+#[cfg(any(target_arch = "x86", target_arch = "x86_64", target_arch = "aarch64"))]
 fn decompose_q0(coeff: i64) -> [i64; 4] {
     use ctutils::CtLookup;
 
@@ -137,8 +137,11 @@ fn set_lanes_plus_ulp(
     }
 }
 /// Requires AVX2, FMA, and SSE4.1.
-#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
-#[target_feature(enable = "avx2,fma,sse4.1")]
+#[cfg(any(target_arch = "x86", target_arch = "x86_64", target_arch = "aarch64"))]
+#[cfg_attr(
+    any(target_arch = "x86", target_arch = "x86_64"),
+    target_feature(enable = "avx2,fma,sse4.1")
+)]
 pub fn r_prove(
     out: &mut RoundingProof,
     pp: &RoundingPublicParams,

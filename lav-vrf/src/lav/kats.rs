@@ -175,7 +175,11 @@ fn can_evaluate() -> bool {
             && is_x86_feature_detected!("fma")
             && is_x86_feature_detected!("sse4.1")
     }
-    #[cfg(not(any(target_arch = "x86", target_arch = "x86_64")))]
+    #[cfg(target_arch = "aarch64")]
+    {
+        true
+    }
+    #[cfg(not(any(target_arch = "x86", target_arch = "x86_64", target_arch = "aarch64")))]
     {
         false
     }

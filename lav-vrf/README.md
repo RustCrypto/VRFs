@@ -87,10 +87,13 @@ from the transcript using Fiat–Shamir. Soundness against untrusted provers
 has not been established for the implemented transcript. [Paper, §2.1][paper] ·
 [Reference transcript][packed]
 
-The [known-answer tests][kats] check key generation and proof verification
-against the C implementation on 32-bit x86, x86-64, and AArch64. Proof generation
-is available on x86 and x86-64. `prove_with_rng` checks for AVX2, FMA, and SSE4.1 and
-returns `Err(UnsupportedCpu)` if a required feature is unavailable.
+The [known-answer tests][kats] check key generation, proof generation, and
+proof verification against the C implementation on 32-bit x86, x86-64, and
+AArch64. Proof generation is available on x86, x86-64, and AArch64. On x86,
+`prove_with_rng` checks for AVX2, FMA, and SSE4.1 and returns
+`Err(UnsupportedCpu)` if a required feature is unavailable. AArch64 uses a
+portable Gaussian sampler that matches the AVX2 sampler bit for bit. On other
+architectures `prove_with_rng` returns `Err(UnsupportedCpu)`.
 
 ## Minimum Supported Rust Version
 

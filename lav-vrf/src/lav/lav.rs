@@ -3,7 +3,7 @@ use super::{
     params::{Expanded, Lav128, ParameterSet, PublicParams},
 };
 use crate::{Generate, InvalidEncoding, InvalidProof, UnsupportedCpu};
-#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+#[cfg(any(target_arch = "x86", target_arch = "x86_64", target_arch = "aarch64"))]
 use crate::{
     lanes_plus::lanes_plus_rq::lanes_plus_rq_crt_inner_product_nomodq,
     rounding::{RoundingProof, r_prove},
@@ -65,8 +65,8 @@ impl<P: ParameterSet> ProvingKey<P> {
     /// Evaluate the VRF on `msg`, using fresh randomness for the proof.
     ///
     /// # Errors
-    /// Returns [`UnsupportedCpu`] before reading from `rng` if this CPU lacks
-    /// the required AVX2, FMA, or SSE4.1 instructions.
+    /// Returns [`UnsupportedCpu`] before reading from `rng` if this CPU is
+    /// neither AArch64 nor x86 with AVX2, FMA, and SSE4.1.
     pub fn prove_with_rng<R: CryptoRng + ?Sized>(
         &self,
         rng: &mut R,
@@ -209,7 +209,7 @@ fn write_high_bits<P: ParameterSet>(out: &mut [u8], w: &LanesPlusRq) {
     }
 }
 
-#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+#[cfg(any(target_arch = "x86", target_arch = "x86_64", target_arch = "aarch64"))]
 fn eval_callback<P: ParameterSet>(out: &mut [u8], pp: &Expanded<P>, y: &[LanesPlusRqCrt]) {
     let mut y_ntt = Array::<_, P::L>::default();
     y_ntt.copy_from_slice(y);
@@ -251,9 +251,12 @@ fn compute_w2<P: ParameterSet>(
     }
 }
 
-#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
-#[target_feature(enable = "avx2,fma,sse4.1")]
-pub(super) fn lav_eval_avx2<P: ParameterSet>(
+#[cfg(any(target_arch = "x86", target_arch = "x86_64", target_arch = "aarch64"))]
+#[cfg_attr(
+    any(target_arch = "x86", target_arch = "x86_64"),
+    target_feature(enable = "avx2,fma,sse4.1")
+)]
+pub(super) fn lav_eval<P: ParameterSet>(
     sk: &ProvingKey<P>,
     msg: &[u8],
     ctx: &mut Aes256Ctr,
