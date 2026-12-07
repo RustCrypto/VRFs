@@ -6,7 +6,7 @@ pub use crate::lanes::plus::rq::{
     mul as lanes_plus_r_mul, rp_intt, rp_ntt, to_crt as lanes_plus_rq_to_crt,
 };
 pub use crate::lanes::rqhat::{
-    Poly as LanesRqhat, intt as lanes_rqhat_intt, ntt as lanes_rqhat_ntt,
+    Poly as LanesRqhat, intt as lanes_rqhat_intt, mul as lanes_rqhat_mul, ntt as lanes_rqhat_ntt,
 };
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 pub use crate::prg::gaussian::checkct::{bernoulli_phieta, cdt, s2_uniform_draws};

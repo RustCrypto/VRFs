@@ -18,6 +18,12 @@ fn secret_crt() -> LanesPlusRqCrt {
     }
 }
 
+fn secret_rqhat() -> LanesRqhat {
+    LanesRqhat {
+        poly: core::array::from_fn(|_| PrivateRng.next_u64() as i64),
+    }
+}
+
 #[checkct]
 fn ternary_reduction() {
     black_box(ternary_mod3(PrivateRng.next_u32() as u8));
@@ -105,20 +111,21 @@ fn crt_mul_ntt() {
 
 #[checkct]
 fn rqhat_ntt() {
-    let mut a = LanesRqhat {
-        poly: core::array::from_fn(|_| PrivateRng.next_u64() as i64),
-    };
+    let mut a = secret_rqhat();
     lanes_rqhat_ntt(&mut a);
     black_box(&a);
 }
 
 #[checkct]
 fn rqhat_inverse_ntt() {
-    let mut a = LanesRqhat {
-        poly: core::array::from_fn(|_| PrivateRng.next_u64() as i64),
-    };
+    let mut a = secret_rqhat();
     lanes_rqhat_intt(&mut a);
     black_box(&a);
+}
+
+#[checkct]
+fn rqhat_mul() {
+    black_box(lanes_rqhat_mul(&secret_rqhat(), &secret_rqhat()));
 }
 
 #[checkct]
