@@ -1,6 +1,7 @@
 //! LANES commitments and proofs.
 
 pub(crate) mod mp;
+mod ntt;
 pub(crate) mod plus;
 pub(crate) mod rqhat;
 pub(crate) mod sampler;
@@ -58,9 +59,10 @@ pub(crate) enum InnerTranscript {
     #[cfg(feature = "hazmat")]
     Compact([u8; 32]),
 }
+/// Add `q` if the two's-complement representative is negative.
 #[inline]
 fn con_add(x: u64, q: u64) -> u64 {
-    return x.wrapping_add((x >> 63 as ::core::ffi::c_int).wrapping_neg() & q);
+    x.wrapping_add((x >> 63).wrapping_neg() & q)
 }
 const PLANTARD_FACTOR: i64 = 21_302_177;
 

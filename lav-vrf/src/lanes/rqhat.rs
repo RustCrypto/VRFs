@@ -27,18 +27,6 @@ impl Default for Poly16 {
 }
 const SUBRING_SIZE: usize = 128 / 32;
 #[inline]
-fn con_sub(x: u64, q: u64) -> u64 {
-    return x
-        .wrapping_sub(
-            (1 as u64 ^ x.wrapping_sub(q) >> 63 as ::core::ffi::c_int)
-                .wrapping_neg() & q,
-        );
-}
-#[inline]
-fn con_add(x: u64, q: u64) -> u64 {
-    return x.wrapping_add((x >> 63 as ::core::ffi::c_int).wrapping_neg() & q);
-}
-#[inline]
 fn plantard(
     a: u64,
     b: u64,
@@ -143,90 +131,23 @@ const ZETA_RQHAT_INV: &[u64; 32] = &[
     14630998435257196730 as ::core::ffi::c_ulonglong,
 ];
 pub fn ntt(a: &mut Poly) {
-    let mut t: usize = (128 as ::core::ffi::c_int >> 1 as ::core::ffi::c_int) as usize;
-    for i in 0usize..64 {
-        let u = modqhat_plantard_convert(a.poly[i as usize] as u64);
-        let v = modqhat_plantard_const(
-            a
-                .poly[i
-                .wrapping_add(
-                    (128 as ::core::ffi::c_int >> 1 as ::core::ffi::c_int) as usize,
-                ) as usize] as u64,
-            ZETA_RQHAT[1 as ::core::ffi::c_int as usize],
-        );
-        a.poly[i as usize] = con_sub(u.wrapping_add(v), QHAT) as i64;
-        a
-            .poly[i
-            .wrapping_add(
-                (128 as ::core::ffi::c_int >> 1 as ::core::ffi::c_int) as usize,
-            ) as usize] = con_add(u.wrapping_sub(v), QHAT) as i64;
-    }
-    let mut m = 2 as usize;
-    while m < 32 as usize {
-        t >>= 1 as ::core::ffi::c_int;
-        for i in 0..m {
-            let j_first = (2 as usize).wrapping_mul(i).wrapping_mul(t);
-            let j_last = j_first.wrapping_add(t);
-            for j in j_first..j_last {
-                let u = a.poly[j as usize] as u64;
-                let v = modqhat_plantard_const(
-                    a.poly[j.wrapping_add(t) as usize] as u64,
-                    ZETA_RQHAT[m.wrapping_add(i) as usize],
-                );
-                a.poly[j as usize] = con_sub(u.wrapping_add(v), QHAT)
-                    as i64;
-                a.poly[j.wrapping_add(t) as usize] = con_add(
-                    u.wrapping_sub(v),
-                    QHAT,
-                ) as i64;
-            }
-        }
-        m <<= 1 as ::core::ffi::c_int;
-    }
+    super::ntt::forward(
+        &mut a.poly,
+        ZETA_RQHAT,
+        QHAT,
+        modqhat_plantard_const,
+        modqhat_plantard_convert,
+    );
 }
+
 pub fn intt(a: &mut Poly) {
-    let mut t: usize = SUBRING_SIZE;
-    let mut m = 32 as usize;
-    while m > 2 as usize {
-        let mut j_first = 0usize;
-        let h = m >> 1 as ::core::ffi::c_int;
-        for i in 0..h {
-            let j_last = j_first.wrapping_add(t);
-            for j in j_first..j_last {
-                let u = a.poly[j as usize] as u64;
-                let v = a.poly[j.wrapping_add(t) as usize] as u64;
-                a.poly[j as usize] = con_sub(u.wrapping_add(v), QHAT)
-                    as i64;
-                a.poly[j.wrapping_add(t) as usize] = modqhat_plantard_const(
-                    con_add(u.wrapping_sub(v), QHAT),
-                    ZETA_RQHAT_INV[h.wrapping_add(i) as usize],
-                ) as i64;
-            }
-            j_first = j_first.wrapping_add(t << 1 as ::core::ffi::c_int);
-        }
-        t <<= 1 as ::core::ffi::c_int;
-        m >>= 1 as ::core::ffi::c_int;
-    }
-    for j in 0usize..64 {
-        let u = a.poly[j as usize] as u64;
-        let v = a
-            .poly[j
-            .wrapping_add(
-                (128 as ::core::ffi::c_int >> 1 as ::core::ffi::c_int) as usize,
-            ) as usize] as u64;
-        a.poly[j as usize] = modqhat_plantard_const(
-            con_sub(u.wrapping_add(v), QHAT),
-            L_INV,
-        ) as i64;
-        a
-            .poly[j
-            .wrapping_add(
-                (128 as ::core::ffi::c_int >> 1 as ::core::ffi::c_int) as usize,
-            ) as usize] = modqhat_plantard_const(
-            con_add(u.wrapping_sub(v), QHAT),
-            ZETA_RQHAT_INV[1 as ::core::ffi::c_int as usize],
-        ) as i64;
-    }
+    super::ntt::inverse(
+        &mut a.poly,
+        ZETA_RQHAT_INV,
+        QHAT,
+        modqhat_plantard_const,
+        L_INV,
+    );
 }
 
 /// Multiply one NTT block modulo X^4 - zeta or X^4 + zeta.

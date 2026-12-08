@@ -1,4 +1,5 @@
 use super::Q0;
+use crate::lanes::{con_add, ntt};
 use core::ops::Mul;
 use module_lattice::ntt::pointwise_mul;
 
@@ -15,18 +16,6 @@ pub struct Crt {
 }
 pub(crate) const P: u64 = 2_281_701_377;
 const Q: u64 = Q0 * P;
-#[inline]
-fn con_sub(x: u64, q: u64) -> u64 {
-    return x
-        .wrapping_sub(
-            (1 as u64 ^ x.wrapping_sub(q) >> 63 as ::core::ffi::c_int)
-                .wrapping_neg() & q,
-        );
-}
-#[inline]
-fn con_add(x: u64, q: u64) -> u64 {
-    return x.wrapping_add((x >> 63 as ::core::ffi::c_int).wrapping_neg() & q);
-}
 #[inline]
 fn plantard(
     a: u64,
@@ -406,119 +395,11 @@ const ROOT_INV: &[u64; 32] = &[
     16692878474735022066 as ::core::ffi::c_ulonglong,
 ];
 pub fn rp_ntt(a: &mut [i64; 32]) {
-    let mut t: u64 = (32 as ::core::ffi::c_int >> 1 as ::core::ffi::c_int)
-        as u64;
-    for j in 0..t {
-        let x = a[j as usize] as u64;
-        let u = modp_plantard_const(
-            a[(j + t) as usize] as u64,
-            ROOT[1 as ::core::ffi::c_int as usize],
-        );
-        a[j as usize] = con_sub(x.wrapping_add(u), P) as i64;
-        a[(j + t) as usize] = con_add(x.wrapping_sub(u), P)
-            as i64;
-    }
-    let mut m = 2 as u64;
-    while m < (32 as ::core::ffi::c_int >> 1 as ::core::ffi::c_int) as u64 {
-        t >>= 1 as ::core::ffi::c_int;
-        for i in 0..m {
-            let j1 = i.wrapping_mul(t) << 1 as ::core::ffi::c_int;
-            let j2 = j1.wrapping_add(t).wrapping_sub(1 as u64);
-            for j in j1..=j2 {
-                let x = a[j as usize] as u64;
-                let u = modp_plantard_const(
-                    a[(j + t) as usize] as u64,
-                    ROOT[m.wrapping_add(i) as usize],
-                );
-                a[j as usize] = con_sub(x.wrapping_add(u), P)
-                    as i64;
-                a[(j + t) as usize] = con_add(
-                    x.wrapping_sub(u),
-                    P,
-                ) as i64;
-            }
-        }
-        m <<= 1 as ::core::ffi::c_int;
-    }
-    for i in 0..m {
-        let j = i << 1 as ::core::ffi::c_int;
-        let x = a[j as usize] as u64;
-        let u = modp_plantard_const(
-            a[(j + 1) as usize] as u64,
-            ROOT[m.wrapping_add(i) as usize],
-        );
-        a[j as usize] = con_sub(x.wrapping_add(u), P) as i64;
-        a[(j + 1) as usize] = con_add(
-            x.wrapping_sub(u),
-            P,
-        ) as i64;
-    }
+    ntt::forward(a, ROOT, P, modp_plantard_const, core::convert::identity);
 }
+
 pub fn rp_intt(a: &mut [i64; 32]) {
-    let mut t: u64 = 2 as u64;
-    let mut h: u64 = (32 as ::core::ffi::c_int >> 1 as ::core::ffi::c_int)
-        as u64;
-    for i in 0..h {
-        let j = i << 1 as ::core::ffi::c_int;
-        let x = con_sub(
-            (a[j as usize] + a[(j + 1) as usize])
-                as u64,
-            P,
-        );
-        let y = con_add(
-            (a[j as usize] - a[(j + 1) as usize])
-                as u64,
-            P,
-        );
-        a[j as usize] = x as i64;
-        a[(j + 1) as usize] = modp_plantard_const(
-            y,
-            ROOT_INV[h.wrapping_add(i) as usize],
-        ) as i64;
-    }
-    let mut m = (32 as ::core::ffi::c_int >> 1 as ::core::ffi::c_int) as u64;
-    while m > 2 as u64 {
-        let mut j1 = 0u64;
-        h >>= 1 as ::core::ffi::c_int;
-        for i in 0..h {
-            let j2 = j1.wrapping_add(t).wrapping_sub(1 as u64);
-            for j in j1..=j2 {
-                let x = con_sub(
-                    (a[j as usize] + a[(j + t) as usize])
-                        as u64,
-                    P,
-                );
-                let y = con_add(
-                    (a[j as usize] - a[(j + t) as usize])
-                        as u64,
-                    P,
-                );
-                a[j as usize] = x as i64;
-                a[(j + t) as usize] = modp_plantard_const(
-                    y,
-                    ROOT_INV[h.wrapping_add(i) as usize],
-                ) as i64;
-            }
-            j1 = j1.wrapping_add(t << 1 as ::core::ffi::c_int);
-        }
-        t <<= 1 as ::core::ffi::c_int;
-        m >>= 1 as ::core::ffi::c_int;
-    }
-    for j in 0..t {
-        let x = con_sub(
-            (a[j as usize] + a[(j + t) as usize]) as u64,
-            P,
-        );
-        let y = con_add(
-            (a[j as usize] - a[(j + t) as usize]) as u64,
-            P,
-        );
-        a[j as usize] = modp_plantard_const(x, INV_N) as i64;
-        a[(j + t) as usize] = modp_plantard_const(
-            y,
-            ROOT_INV[1 as ::core::ffi::c_int as usize],
-        ) as i64;
-    }
+    ntt::inverse(a, ROOT_INV, P, modp_plantard_const, INV_N);
 }
 
 /// A coefficient of the fully split NTT modulo P, in Plantard representation.
