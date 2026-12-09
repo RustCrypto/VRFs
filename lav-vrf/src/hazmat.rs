@@ -72,17 +72,21 @@ use shake::{ExtendableOutput, Shake256, Update};
 ///
 /// # Example
 ///
-/// ```
-/// use lav_vrf::{Generate, Proof, ProvingKey, hazmat::Lav128Compact, rand_core::CryptoRng};
+/// This example uses the `getrandom` feature.
 ///
-/// fn experiment(rng: &mut impl CryptoRng) -> Result<(), Box<dyn std::error::Error>> {
-///     let key = ProvingKey::<Lav128Compact>::generate_from_rng(rng);
-///     let (value, proof) = key.prove_with_rng(rng, b"proposal")?;
-///     let wire: &[u8] = proof.as_ref();
-///     let received = Proof::<Lav128Compact>::try_from(wire)?;
-///     key.verifying_key().verify(b"proposal", &value, &received)?;
-///     Ok(())
-/// }
+#[cfg_attr(feature = "getrandom", doc = "```")]
+#[cfg_attr(not(feature = "getrandom"), doc = "```ignore")]
+/// use lav_vrf::{Generate, Proof, ProvingKey, hazmat::Lav128Compact};
+///
+/// let key = ProvingKey::<Lav128Compact>::generate();
+/// let result = key.prove(b"proposal");
+/// # if let Err(lav_vrf::UnsupportedCpu) = result { return Ok(()); }
+///
+/// let (value, proof) = result?;
+/// let wire: &[u8] = proof.as_ref();
+/// let received = Proof::<Lav128Compact>::try_from(wire)?;
+/// key.verifying_key().verify(b"proposal", &value, &received)?;
+/// # Ok::<(), Box<dyn core::error::Error>>(())
 /// ```
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Lav128Compact;

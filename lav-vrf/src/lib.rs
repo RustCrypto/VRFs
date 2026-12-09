@@ -9,15 +9,21 @@
 //!
 //! [security status]: https://github.com/RustCrypto/VRFs/tree/master/lav-vrf#status
 //!
-//! ```
-//! use lav_vrf::{Generate, Lav128, ProvingKey, rand_core::CryptoRng};
+//! # Example
 //!
-//! fn example(rng: &mut impl CryptoRng) -> Result<(), Box<dyn std::error::Error>> {
-//!     let key = ProvingKey::<Lav128>::generate_from_rng(rng);
-//!     let (output, proof) = key.prove_with_rng(rng, b"message")?;
-//!     key.verifying_key().verify(b"message", &output, &proof)?;
-//!     Ok(())
-//! }
+//! Enable the `getrandom` feature to generate keys and proofs with the system RNG.
+//!
+#![cfg_attr(feature = "getrandom", doc = "```")]
+#![cfg_attr(not(feature = "getrandom"), doc = "```ignore")]
+//! use lav_vrf::{Generate, Lav128, ProvingKey};
+//!
+//! let key = ProvingKey::<Lav128>::generate();
+//! let result = key.prove(b"message");
+//! # if let Err(lav_vrf::UnsupportedCpu) = result { return Ok(()); }
+//!
+//! let (output, proof) = result?;
+//! key.verifying_key().verify(b"message", &output, &proof)?;
+//! # Ok::<(), Box<dyn core::error::Error>>(())
 //! ```
 
 #![cfg_attr(lav_checkct, no_std)]

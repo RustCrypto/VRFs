@@ -75,6 +75,21 @@ impl<P: ParameterSet> ProvingKey<P> {
         &self.verifying_key
     }
 
+    /// Evaluate the VRF on `msg` using the system RNG for proof randomness.
+    ///
+    /// # Errors
+    /// Returns [`UnsupportedCpu`] if the CPU lacks the features required by
+    /// [`Self::prove_with_rng`].
+    ///
+    /// # Panics
+    /// Panics if the system RNG fails.
+    #[cfg(feature = "getrandom")]
+    pub fn prove(&self, msg: &[u8]) -> Result<(Output<P>, Proof<P>), UnsupportedCpu> {
+        use crypto_common::getrandom::{SysRng, rand_core::UnwrapErr};
+
+        self.prove_with_rng(&mut UnwrapErr(SysRng), msg)
+    }
+
     /// Evaluate the VRF on `msg`, using fresh randomness for the proof.
     ///
     /// # Errors
