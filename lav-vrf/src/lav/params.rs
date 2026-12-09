@@ -79,17 +79,20 @@ impl ParameterSet for Lav128 {
 /// algorithm. Only the proof representation differs. See the [wire format and
 /// vector provenance](https://github.com/RustCrypto/VRFs/blob/master/lav-vrf/PACKED.md).
 ///
-/// ```
-/// use lav_vrf::{Lav128Packed, Proof, ProvingKey, rand_core::CryptoRng};
+/// This example uses the `getrandom` feature.
 ///
-/// fn example(key: &ProvingKey<Lav128Packed>, rng: &mut impl CryptoRng)
-///     -> Result<(), Box<dyn std::error::Error>>
-/// {
-///     let (output, proof) = key.prove_with_rng(rng, b"message")?;
-///     let received = Proof::<Lav128Packed>::from_bytes(proof.as_bytes())?;
-///     key.verifying_key().verify(b"message", &output, &received)?;
-///     Ok(())
-/// }
+#[cfg_attr(feature = "getrandom", doc = "```")]
+#[cfg_attr(not(feature = "getrandom"), doc = "```ignore")]
+/// use lav_vrf::{Generate, Lav128Packed, Proof, ProvingKey};
+///
+/// let key = ProvingKey::<Lav128Packed>::generate();
+/// let result = key.prove(b"message");
+/// # if let Err(lav_vrf::UnsupportedCpu) = result { return Ok(()); }
+///
+/// let (output, proof) = result?;
+/// let received = Proof::<Lav128Packed>::from_bytes(proof.as_bytes())?;
+/// key.verifying_key().verify(b"message", &output, &received)?;
+/// # Ok::<(), Box<dyn core::error::Error>>(())
 /// ```
 #[cfg(feature = "experimental-packed")]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
