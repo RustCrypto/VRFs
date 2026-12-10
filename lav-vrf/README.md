@@ -32,7 +32,14 @@ A verifier can check that a member of a public set of keys produced the output
 without learning which member did so.
 [*Lattice-Based Ring Verifiable Random Functions* (ACISP 2026)][ring-vrf]
 
-## Parameter set
+## Parameter sets
+
+**NOTE: Do not use the current LaV parameters for long-term applications.**
+All profiles in this crate share provisional base parameters. A LaV author
+reports that one upper bound on the probability of a non-invertible challenge
+difference is about 2⁻⁷⁰. The target for that bound is about 2⁻⁹⁰.
+We are working on revised parameters to restore that margin and expect to
+retire the current set soon.
 
 `Lav128` implements the parameter set in Raymond K. Zhao's [reference C source
 at `6d8a10c`][reference]. Section 6.5 of Esgin et al., ePrint 2022/141
