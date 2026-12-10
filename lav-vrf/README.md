@@ -75,27 +75,26 @@ experiment with unknown security. Use disposable keys. [Protocol and vectors][co
 
 ## Usage
 
-`Lav128` selects the parameters used by the reference implementation. Generate a
-key with the RustCrypto `Generate` trait. Each call to `prove_with_rng` returns
-the VRF output and its proof.
+`Lav128` selects the parameters used by the reference implementation. Enable
+the `getrandom` feature to generate keys and proofs with the operating system RNG.
 
 ```rust
-use lav_vrf::{Generate, Lav128, ProvingKey, rand_core::CryptoRng};
+use lav_vrf::{Generate, Lav128, ProvingKey};
 
-fn evaluate(rng: &mut impl CryptoRng) -> Result<(), Box<dyn std::error::Error>> {
-    let key = ProvingKey::<Lav128>::generate_from_rng(rng);
-    let (output, proof) = key.prove_with_rng(rng, b"message")?;
-    key.verifying_key().verify(b"message", &output, &proof)?;
-    Ok(())
-}
+let key = ProvingKey::<Lav128>::generate();
+let (output, proof) = key.prove(b"message")?;
+key.verifying_key().verify(b"message", &output, &proof)?;
+# Ok::<(), Box<dyn core::error::Error>>(())
 ```
+
+To supply your own RNG, use `ProvingKey::generate_from_rng` and
+`ProvingKey::prove_with_rng`.
 
 For keys that share a public setup, generate `PublicParams::<Lav128>` once and
 call `params.generate_key_from_rng(rng)` for each key. Each call draws a fresh
 32-byte secret seed and reuses the expanded matrices. The public seed returned
 by `params.seed()` can be distributed to other participants, who can reconstruct
-the same setup with `PublicParams::from_seed`. The optional `getrandom` feature
-also enables `ProvingKey::<Lav128>::generate()` using the operating system RNG.
+the same setup with `PublicParams::from_seed`.
 
 ## Status
 

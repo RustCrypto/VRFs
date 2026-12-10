@@ -18,10 +18,7 @@
 //! use lav_vrf::{Generate, Lav128, ProvingKey};
 //!
 //! let key = ProvingKey::<Lav128>::generate();
-//! let result = key.prove(b"message");
-//! # if let Err(lav_vrf::UnsupportedCpu) = result { return Ok(()); }
-//!
-//! let (output, proof) = result?;
+//! let (output, proof) = key.prove(b"message")?;
 //! key.verifying_key().verify(b"message", &output, &proof)?;
 //! # Ok::<(), Box<dyn core::error::Error>>(())
 //! ```
