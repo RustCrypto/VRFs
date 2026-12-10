@@ -27,6 +27,11 @@ computation using the public key. The construction is described in
 VRFs*][paper] by Muhammed F. Esgin, Ron Steinfeld, Dongxi Liu, and Sushmita Ruj
 (CRYPTO 2023).
 
+Jie Xu, Muhammed F. Esgin, and Ron Steinfeld use LaV to build a ring VRF.
+A verifier can check that a member of a public set of keys produced the output
+without learning which member did so.
+[*Lattice-Based Ring Verifiable Random Functions* (ACISP 2026)][ring-vrf]
+
 ## Parameter set
 
 `Lav128` implements the parameter set in Raymond K. Zhao's [reference C source
@@ -51,8 +56,9 @@ VRF values, proof coefficients, and verification decisions to those vectors.
 The opt-in `experimental-packed` feature adds `Lav128Packed`. It uses the same
 setup, keys, and VRF evaluations as `Lav128` and stores each proof as a byte
 string. The three C reference proofs pack to 16,693, 16,676, and 16,680 bytes.
-RustCrypto defines this wire format. The paper's 10.27 KB estimate assumes
-additional commitment compression. See the [format and KAT provenance][packed].
+RustCrypto defines this wire format. The 2023 LaV paper assumes additional
+commitment compression in its proof-size estimate. See the [format and KAT
+provenance][packed].
 
 The separate `hazmat` feature adds `hazmat::Lav128Compact`. It derives the
 inner challenges from the transcript, rounds the top commitment, and sends
@@ -119,6 +125,7 @@ dual licensed as above, without any additional terms or conditions.
 
 [RustCrypto]: https://github.com/RustCrypto
 [paper]: https://eprint.iacr.org/2022/141
+[ring-vrf]: https://eprint.iacr.org/2026/772
 [C2Rust]: https://github.com/immunant/c2rust
 [reference]: https://gitlab.com/raykzhao/lav/-/tree/6d8a10c51cbedddbc315409a2308d48d874519cd
 [parameters]: https://opencryptology.org/2022/141/versions/20240114T061334Z.pdf#page=32
