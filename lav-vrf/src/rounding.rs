@@ -11,10 +11,7 @@
 
 use crate::lanes::{self, plus};
 #[cfg(any(target_arch = "x86", target_arch = "x86_64", target_arch = "aarch64"))]
-use crate::{
-    lanes::plus::rq::Poly,
-    prg::{Aes256Ctr, gaussian},
-};
+use crate::{gaussian, lanes::plus::rq::Poly, prg::Aes256Ctr};
 
 /// The commitment to the rounding witness and the proof that opens it.
 #[derive(Clone, Default)]

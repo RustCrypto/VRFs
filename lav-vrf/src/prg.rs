@@ -5,9 +5,6 @@
 //! call used only part of one. This convention fixes the stream position
 //! for every subsequent draw from a common seed.
 
-#[cfg(any(target_arch = "x86", target_arch = "x86_64", target_arch = "aarch64"))]
-pub(crate) mod gaussian;
-
 use aes::Aes256Enc;
 use ctr::{
     Ctr64BE,

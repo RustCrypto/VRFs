@@ -23,9 +23,9 @@ pub(crate) mod sampler;
 #[cfg(test)]
 mod tests;
 
-use crate::prg::Aes256Ctr;
 #[cfg(any(target_arch = "x86", target_arch = "x86_64", target_arch = "aarch64"))]
-use crate::prg::gaussian;
+use crate::gaussian;
+use crate::prg::Aes256Ctr;
 use alloc::{boxed::Box, vec, vec::Vec};
 use core::array;
 use rqhat::{Poly, Poly16, canonical, convert, product, reduce_coeff, short_ntt};
