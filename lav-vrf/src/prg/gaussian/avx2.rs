@@ -1,19 +1,17 @@
-use super::{
-    CDT, EXP_COEFFS, K_PHIETA, K_PHIETA_M, K_S1, K_S2, REJ_MU, S2_UNIFORM_LIMIT,
-    S2_UNIFORM_WORDS, accept, barrett, inv_square, mod7, reduce_s2, rej_bernoulli_compare,
-    uniform_samples_and_signs,
-};
-use crate::prg::Aes256Ctr;
+//! Four Gaussian proposals in parallel, plus the scalar SSE4.1 rejection coin.
+//! See the parent module for the derivation of the proposal distribution.
 
+use super::{
+    CDT, DRAW_MASK, Distribution, EXP_BIAS, EXP_COEFFS, LEADING_BIT, REJ_MU, rej_bernoulli_compare,
+};
 use arch::{
-    __m128d, __m128i, __m256d, __m256i, _mm_add_epi64, _mm_add_sd, _mm_castpd_si128,
-    _mm_cvtpd_epi32, _mm_extract_epi32, _mm_floor_pd, _mm_mul_sd, _mm_set_sd, _mm_slli_epi64,
-    _mm_srli_si128, _mm_sub_sd, _mm256_add_epi64, _mm256_add_pd, _mm256_and_si256,
-    _mm256_castpd_si256, _mm256_castsi256_pd, _mm256_cmpeq_epi64, _mm256_extracti128_si256,
-    _mm256_floor_pd, _mm256_fmadd_pd, _mm256_mul_epu32, _mm256_mul_pd, _mm256_or_si256,
-    _mm256_set_epi64x, _mm256_set1_epi64x, _mm256_set1_pd, _mm256_setr_epi64x,
-    _mm256_setzero_si256, _mm256_slli_epi64, _mm256_sllv_epi64, _mm256_srli_epi64,
-    _mm256_sub_epi64, _mm256_sub_pd,
+    __m128i, __m256i, _mm_add_epi64, _mm_add_sd, _mm_castpd_si128, _mm_cvtpd_epi32,
+    _mm_extract_epi32, _mm_floor_pd, _mm_mul_sd, _mm_set_sd, _mm_slli_epi64, _mm_srli_si128,
+    _mm_sub_sd, _mm256_add_epi64, _mm256_add_pd, _mm256_and_si256, _mm256_castpd_si256,
+    _mm256_castsi256_pd, _mm256_cmpeq_epi64, _mm256_extracti128_si256, _mm256_floor_pd,
+    _mm256_fmadd_pd, _mm256_mul_epu32, _mm256_mul_pd, _mm256_or_si256, _mm256_set1_epi64x,
+    _mm256_set1_pd, _mm256_setr_epi64x, _mm256_setzero_si256, _mm256_slli_epi64, _mm256_sllv_epi64,
+    _mm256_srli_epi64, _mm256_sub_epi64, _mm256_sub_pd,
 };
 #[cfg(target_arch = "x86")]
 use core::arch::x86 as arch;
@@ -23,9 +21,8 @@ use core::arch::x86_64 as arch;
 #[inline]
 #[target_feature(enable = "avx2")]
 fn load_le(bytes: &[u8; 32]) -> __m256i {
-    let [a, b, c, d] = core::array::from_fn(|i| {
-        i64::from_le_bytes(bytes[8 * i..8 * (i + 1)].try_into().unwrap())
-    });
+    let [a, b, c, d] =
+        core::array::from_fn(|i| i64::from_le_bytes(bytes[8 * i..8 * (i + 1)].try_into().unwrap()));
     _mm256_setr_epi64x(a, b, c, d)
 }
 
@@ -53,217 +50,142 @@ pub(super) fn to_words(v: __m256i) -> [u64; 4] {
 
 #[inline]
 #[target_feature(enable = "avx2,fma")]
-pub(super) fn cdt_sampler(r: &[u8; 64]) -> __m256i {
-    let mut x = _mm256_setzero_si256();
-    let r1 = load_le(r.first_chunk().unwrap());
-    let r2 = load_le(r.last_chunk().unwrap());
+pub(super) fn cdt_sampler(draw: &[u8; 64]) -> __m256i {
+    // Four low limbs precede the four high limbs. Clearing each top bit
+    // makes the sign of a difference an unsigned less-than test.
     let mask = _mm256_set1_epi64x(i64::MAX);
-    let r1 = _mm256_and_si256(r1, mask);
-    let r2 = _mm256_and_si256(r2, mask);
+    let low = _mm256_and_si256(load_le(draw.first_chunk().unwrap()), mask);
+    let high = _mm256_and_si256(load_le(draw.last_chunk().unwrap()), mask);
+
+    // Compare the low limbs only on a tie in the high limbs. Summing the
+    // comparison bits in each lane inverts the cumulative distribution.
+    let mut t = _mm256_setzero_si256();
     for &[lo, hi] in CDT {
         let hi = _mm256_set1_epi64x(hi);
-        let lt_lo = _mm256_sub_epi64(r1, _mm256_set1_epi64x(lo));
-        let lt_hi = _mm256_sub_epi64(r2, hi);
-        let eq_hi = _mm256_cmpeq_epi64(r2, hi);
-        let lt = _mm256_or_si256(_mm256_and_si256(lt_lo, eq_hi), lt_hi);
-        x = _mm256_add_epi64(x, _mm256_srli_epi64(lt, 63));
+        let lt_lo = _mm256_sub_epi64(low, _mm256_set1_epi64x(lo));
+        let lt_hi = _mm256_sub_epi64(high, hi);
+        let eq_hi = _mm256_cmpeq_epi64(high, hi);
+        let lt = _mm256_or_si256(lt_hi, _mm256_and_si256(lt_lo, eq_hi));
+        t = _mm256_add_epi64(t, _mm256_srli_epi64::<63>(lt));
     }
-    x
+    t
 }
 
+/// Return four magnitudes and their acceptance masks in reference order.
 #[inline]
 #[target_feature(enable = "avx2,fma")]
-fn bernoulli_sampler(
-    x: __m256i,
-    r: &[u8; 36],
-    v_k_2_inv: __m256d,
-) -> __m256i {
-    let from_int_bias = _mm256_set1_pd((1u64 << 52) as f64);
-    let to_int_bias = _mm256_set1_pd((3u64 << 51) as f64);
-    let x = _mm256_or_si256(x, _mm256_castpd_si256(from_int_bias));
-    let vx = _mm256_sub_pd(_mm256_castsi256_pd(x), from_int_bias);
-    let vx = _mm256_mul_pd(vx, v_k_2_inv);
-    let vx_1 = _mm256_floor_pd(vx);
-    let vx_2 = _mm256_add_pd(vx_1, to_int_bias);
-    let vt = _mm256_sub_epi64(
-        _mm256_castpd_si256(vx_2),
-        _mm256_castpd_si256(to_int_bias),
-    );
-    let vt = _mm256_slli_epi64(vt, 52 as ::core::ffi::c_int);
-    let vx_2 = _mm256_sub_pd(vx, vx_1);
-    let mut vsum = _mm256_set1_pd(EXP_COEFFS[0]);
+pub(super) fn propose(
+    d: Distribution,
+    base: &[u8; 64],
+    coins: &[u8; 36],
+    uniform: [u64; 4],
+) -> ([u64; 4], [u64; 4]) {
+    // With x = k*t and z = x + y, the coin exponent is -(z+x)*y/k^2.
+    // Both factors fit the low 32 bits since t <= 9 and k < 2^21.
+    let x = _mm256_mul_epu32(cdt_sampler(base), _mm256_set1_epi64x(d.k as i64));
+    let [a, b, c, e] = uniform.map(|y| y as i64);
+    let y = _mm256_setr_epi64x(a, b, c, e);
+    let z = _mm256_add_epi64(x, y);
+    let delta = _mm256_mul_epu32(_mm256_add_epi64(z, x), y);
+    let masks = bernoulli_sampler(delta, coins, -d.inv_square);
+    (to_words(z), to_words(masks))
+}
+
+/// Evaluate four 72-bit Bernoulli coins with probabilities near
+/// `2^(-delta/k^2)`, using the reference's fused polynomial evaluation.
+#[inline]
+#[target_feature(enable = "avx2,fma")]
+fn bernoulli_sampler(delta: __m256i, coins: &[u8; 36], neg_inv_square: f64) -> __m256i {
+    // In [2^52, 2^53) consecutive doubles are one apart. Since delta is
+    // below 2^52, placing it in the fraction bits and subtracting 2^52
+    // converts it exactly. AVX2 lacks a packed u64 to f64 conversion.
+    let bias = _mm256_set1_pd(LEADING_BIT as f64);
+    let biased = _mm256_or_si256(delta, _mm256_castpd_si256(bias));
+    let delta = _mm256_sub_pd(_mm256_castsi256_pd(biased), bias);
+    let power = _mm256_mul_pd(delta, _mm256_set1_pd(neg_inv_square));
+
+    // Split power into integer and fractional parts. Horner's rule with
+    // one rounding per stage approximates 2^fraction on [0, 1).
+    let whole = _mm256_floor_pd(power);
+    let fraction = _mm256_sub_pd(power, whole);
+    let mut sum = _mm256_set1_pd(EXP_COEFFS[0]);
     for &coefficient in &EXP_COEFFS[1..] {
-        vsum = _mm256_fmadd_pd(vsum, vx_2, _mm256_set1_pd(coefficient));
+        sum = _mm256_fmadd_pd(sum, fraction, _mm256_set1_pd(coefficient));
     }
-    let vres = _mm256_add_epi64(vt, _mm256_castpd_si256(vsum));
-    let vres_mantissa = _mm256_and_si256(vres, _mm256_set1_epi64x((1 << 52) - 1));
-    let vres_mantissa = _mm256_or_si256(vres_mantissa, _mm256_set1_epi64x(1 << 52));
-    let vres_exponent = _mm256_srli_epi64(vres, 52 as ::core::ffi::c_int);
-    let vres_exponent = _mm256_add_epi64(vres_exponent, _mm256_set1_epi64x(8 * 9 - 53 - 1023 + 1));
-    let vres_exponent = _mm256_sllv_epi64(_mm256_set1_epi64x(1), vres_exponent);
-    let vr_mantissa = load_le(r.first_chunk().unwrap());
-    let vr_exponent = _mm256_srli_epi64(
-        vr_mantissa,
-        52 as ::core::ffi::c_int + 1 as ::core::ffi::c_int,
+
+    // Adding 3*2^51 places even a negative whole part inside the same
+    // unit-spaced interval. The difference of the bit patterns gives the
+    // signed integer. Add it to the exponent to multiply by 2^whole.
+    let bias = _mm256_set1_pd((3u64 << 51) as f64);
+    let whole = _mm256_sub_epi64(
+        _mm256_castpd_si256(_mm256_add_pd(whole, bias)),
+        _mm256_castpd_si256(bias),
     );
-    let vr_mantissa = _mm256_and_si256(vr_mantissa, _mm256_set1_epi64x((1 << 53) - 1));
-    let vr_exponent2 = _mm256_set_epi64x(
-        r[35] as ::core::ffi::c_longlong,
-        r[34] as ::core::ffi::c_longlong,
-        r[33] as ::core::ffi::c_longlong,
-        r[32] as ::core::ffi::c_longlong,
+    let bits = _mm256_add_epi64(_mm256_slli_epi64::<52>(whole), _mm256_castpd_si256(sum));
+
+    // For p = m * 2^(e-52), split 72 random bits into independent 53-
+    // and 19-bit draws. Their thresholds give joint probability
+    // (m/2^53) * (2^(e+20)/2^19) = p. Handle p = 1 separately.
+    let leading = _mm256_set1_epi64x(LEADING_BIT as i64);
+    let m = _mm256_or_si256(
+        _mm256_and_si256(bits, _mm256_set1_epi64x((LEADING_BIT - 1) as i64)),
+        leading,
     );
-    let vr_exponent2 = _mm256_slli_epi64(
-        vr_exponent2,
-        64 as ::core::ffi::c_int - (52 as ::core::ffi::c_int + 1 as ::core::ffi::c_int),
+    let shift = _mm256_add_epi64(
+        _mm256_srli_epi64::<52>(bits),
+        _mm256_set1_epi64x(20 - EXP_BIAS),
     );
-    let vr_exponent = _mm256_or_si256(vr_exponent, vr_exponent2);
-    let vres_eq_1 = _mm256_cmpeq_epi64(vres, _mm256_castpd_si256(_mm256_set1_pd(1.0)));
-    let vr_lt_vres_mantissa = _mm256_sub_epi64(vr_mantissa, vres_mantissa);
-    let vr_lt_vres_exponent = _mm256_sub_epi64(vr_exponent, vres_exponent);
-    let k = _mm256_and_si256(vr_lt_vres_mantissa, vr_lt_vres_exponent);
-    _mm256_or_si256(k, vres_eq_1)
-}
-#[target_feature(enable = "avx2,fma")]
-fn sample<const BYTES: usize, const WIDTH: usize, const K: u64, T>(
-    out: &mut [T],
-    ctx: &mut Aes256Ctr,
-    uniform_words: usize,
-    limit: u64,
-    reduce: impl Fn(u64) -> u64,
-    cast: impl Fn(u64) -> T,
-) {
-    let k = _mm256_set1_epi64x(K as i64);
-    let k_2_inv = _mm256_set1_pd(const { -inv_square(K) });
-    let mut random = [0; BYTES];
-    let mut written = 0;
-    while written < out.len() {
-        ctx.fill(&mut random);
-        // Two 100-byte CDT/Bernoulli inputs, then uniform draws, then a sign byte.
-        let (halves, tail) = random.split_at(200);
-        let Some((uniform, mut signs)) =
-            uniform_samples_and_signs::<WIDTH>(tail, uniform_words, limit, &reduce)
-        else {
-            // Too few accepted words. Discard the batch before consuming its sign bits.
-            continue;
-        };
-        for (bytes, words) in halves.chunks_exact(100).zip(uniform.chunks_exact(4)) {
-            let (cdt, bernoulli) = bytes.split_at(64);
-            let x = _mm256_mul_epu32(cdt_sampler(cdt.try_into().unwrap()), k);
-            let &[a, b, c, d] = words.first_chunk().unwrap();
-            let y = _mm256_setr_epi64x(a as i64, b as i64, c as i64, d as i64);
-            let z = _mm256_add_epi64(x, y);
-            let b_in = _mm256_mul_epu32(_mm256_add_epi64(z, x), y);
-            let b = bernoulli_sampler(b_in, bernoulli.try_into().unwrap(), k_2_inv);
-            for (z, mask) in to_words(z).into_iter().zip(to_words(b)) {
-                if accept(out, &mut written, z, mask, &mut signs, &cast) {
-                    return;
-                }
-            }
-        }
-    }
+    let threshold = _mm256_sllv_epi64(_mm256_set1_epi64x(1), shift);
+
+    // The first 64 bits per lane contain the low 11 bits of the second
+    // draw. Its remaining eight bits follow all four words.
+    let words = load_le(coins.first_chunk().unwrap());
+    let [a, b, c, d] = coins.last_chunk().unwrap().map(i64::from);
+    let extra = _mm256_setr_epi64x(a, b, c, d);
+    let draw_m = _mm256_and_si256(words, _mm256_set1_epi64x(DRAW_MASK as i64));
+    let draw_e = _mm256_or_si256(
+        _mm256_srli_epi64::<53>(words),
+        _mm256_slli_epi64::<11>(extra),
+    );
+
+    // Both subtractions must underflow for the acceptance bit to be set.
+    let below_m = _mm256_sub_epi64(draw_m, m);
+    let below_e = _mm256_sub_epi64(draw_e, threshold);
+    let one = _mm256_cmpeq_epi64(bits, _mm256_castpd_si256(_mm256_set1_pd(1.0)));
+    _mm256_or_si256(_mm256_and_si256(below_m, below_e), one)
 }
 
-/// Requires AVX2 and FMA.
-#[target_feature(enable = "avx2,fma")]
-pub fn sample_s1(out: &mut [i16], ctx: &mut Aes256Ctr) {
-    sample::<256, 1, K_S1, _>(out, ctx, 34, 252, mod7, |x| x as i16);
-}
-
-/// Requires AVX2 and FMA.
-#[target_feature(enable = "avx2,fma")]
-pub fn sample_s2(out: &mut [i16], ctx: &mut Aes256Ctr) {
-    sample::<256, 3, K_S2, _>(
-        out,
-        ctx,
-        S2_UNIFORM_WORDS,
-        S2_UNIFORM_LIMIT,
-        reduce_s2,
-        |x| x as i16,
-    );
-}
-
-/// Requires AVX2 and FMA.
-#[target_feature(enable = "avx2,fma")]
-pub fn sample_phieta_m(out: &mut [i64], ctx: &mut Aes256Ctr) {
-    sample::<320, 5, K_PHIETA_M, _>(
-        out,
-        ctx,
-        15,
-        1_099_510_911_892,
-        |x| barrett(x, 895_621, 40, K_PHIETA_M),
-        |x| x as i64,
-    );
-}
-
-/// Requires AVX2 and FMA.
-#[target_feature(enable = "avx2,fma")]
-pub fn sample_phieta(out: &mut [i64], ctx: &mut Aes256Ctr) {
-    sample::<320, 5, K_PHIETA, _>(
-        out,
-        ctx,
-        15,
-        1_099_511_537_224,
-        |x| barrett(x, 4_248_302, 40, K_PHIETA),
-        |x| x as i64,
-    );
-}
-
+/// Compare the response coin to 2^(x/k^2 - log2(mu)).
 #[target_feature(enable = "sse4.1")]
-fn rej_bernoulli_sampler(
-    x: i64,
-    r: &[u8; 8],
-    v_k_2_inv: __m128d,
-) -> u64 {
-    let vx = _mm_set_sd(x as f64);
-    let vx = _mm_mul_sd(vx, v_k_2_inv);
-    let vx = _mm_sub_sd(vx, _mm_set_sd(REJ_MU));
-    let vx_1 = _mm_floor_pd(vx);
-    let vt = _mm_cvtpd_epi32(vx_1);
-    let vt = _mm_slli_epi64(vt, 52 as ::core::ffi::c_int);
-    let vx_2 = _mm_sub_sd(vx, vx_1);
-    let mut vsum = _mm_set_sd(EXP_COEFFS[0]);
+pub(super) fn rej_bernoulli(x: i64, bytes: &[u8; 8], inv_square: f64) -> u64 {
+    let scaled = _mm_mul_sd(_mm_set_sd(x as f64), _mm_set_sd(inv_square));
+    let power = _mm_sub_sd(scaled, _mm_set_sd(REJ_MU));
+    let whole = _mm_floor_pd(power);
+    let fraction = _mm_sub_sd(power, whole);
+
+    // This polynomial rounds the multiplication before each addition.
+    // A fused operation here can change a decision at a boundary.
+    let mut sum = _mm_set_sd(EXP_COEFFS[0]);
     for &coefficient in &EXP_COEFFS[1..] {
-        vsum = _mm_add_sd(_mm_mul_sd(vsum, vx_2), _mm_set_sd(coefficient));
+        sum = _mm_add_sd(_mm_mul_sd(sum, fraction), _mm_set_sd(coefficient));
     }
-    let vres = _mm_add_epi64(vt, _mm_castpd_si128(vsum));
-    rej_bernoulli_compare(low_u64(vres), r)
-}
-#[target_feature(enable = "sse4.1")]
-fn rej(x: i64, v_k_2_inv: __m128d, ctx: &mut Aes256Ctr) -> u64 {
-    let mut r = [0; 64];
-    ctx.fill(&mut r);
-    rej_bernoulli_sampler(x, r.first_chunk().unwrap(), v_k_2_inv)
+
+    // Scale by 2^whole using the same exponent adjustment as above.
+    let scale = _mm_slli_epi64::<52>(_mm_cvtpd_epi32(whole));
+    let bits = _mm_add_epi64(scale, _mm_castpd_si128(sum));
+    rej_bernoulli_compare(low_u64(bits), bytes)
 }
 
-/// Requires SSE4.1.
-#[target_feature(enable = "sse4.1")]
-pub fn rej_phieta_m(x: i64, ctx: &mut Aes256Ctr) -> u64 {
-    rej(x, _mm_set_sd(const { inv_square(K_PHIETA_M) }), ctx)
-}
-
-/// Requires SSE4.1.
-#[target_feature(enable = "sse4.1")]
-pub fn rej_phieta(x: i64, ctx: &mut Aes256Ctr) -> u64 {
-    rej(x, _mm_set_sd(const { inv_square(K_PHIETA) }), ctx)
-}
-
-/// Lane-wise view of [`bernoulli_sampler`] for comparison with the portable backend.
+/// Lane-wise view of the acceptance test for comparison with the scalar backend.
 #[cfg(test)]
 #[target_feature(enable = "avx2,fma")]
-pub(super) fn bernoulli_lanes(x: [u64; 4], r: &[u8; 36], k_2_inv: f64) -> [u64; 4] {
-    let mut bytes = [0; 32];
-    for (chunk, word) in bytes.chunks_exact_mut(8).zip(x) {
-        chunk.copy_from_slice(&word.to_le_bytes());
-    }
-    to_words(bernoulli_sampler(load_le(&bytes), r, _mm256_set1_pd(k_2_inv)))
-}
-
-/// Scalar view of [`rej_bernoulli_sampler`] for comparison with the portable backend.
-#[cfg(any(test, all(lav_checkct, target_arch = "x86_64")))]
-#[target_feature(enable = "sse4.1")]
-pub(super) fn rej_bernoulli(x: i64, r: &[u8; 8], k_2_inv: f64) -> u64 {
-    rej_bernoulli_sampler(x, r, _mm_set_sd(k_2_inv))
+pub(super) fn bernoulli_lanes(x: [u64; 4], r: &[u8; 36], neg_inv_square: f64) -> [u64; 4] {
+    let [a, b, c, d] = x.map(|v| v as i64);
+    to_words(bernoulli_sampler(
+        _mm256_setr_epi64x(a, b, c, d),
+        r,
+        neg_inv_square,
+    ))
 }
 
 /// Low 32 bits of `_mm_cvtpd_epi32` for comparison with the portable backend.

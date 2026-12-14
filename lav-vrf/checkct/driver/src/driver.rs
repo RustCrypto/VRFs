@@ -42,23 +42,17 @@ fn q0_decomposition() {
 
 #[checkct]
 fn rq_to_crt() {
-    let mut out = LanesPlusRqCrt::default();
-    lanes_plus_rq_to_crt(&mut out, &secret_rq());
-    black_box(&out);
+    black_box(lanes_plus_rq_to_crt(&secret_rq()));
 }
 
 #[checkct]
 fn crt_to_rq() {
-    let mut out = LanesPlusRq::default();
-    lanes_plus_crt_to_rq(&mut out, &secret_crt());
-    black_box(&out);
+    black_box(lanes_plus_crt_to_rq(&secret_crt()));
 }
 
 #[checkct]
 fn crt_to_rounding() {
-    let mut out = LanesPlusRq::default();
-    lanes_plus_crt_to_rounding(&mut out, &secret_crt());
-    black_box(&out);
+    black_box(lanes_plus_crt_to_rounding(&secret_crt()));
 }
 
 #[checkct]
@@ -104,9 +98,7 @@ fn crt_mul_ntt() {
         poly_q0: core::array::from_fn(|_| PublicRng.next_u32() as i32),
         poly_p: core::array::from_fn(|_| PublicRng.next_u64() as i64),
     };
-    let mut out = LanesPlusRqCrt::default();
-    lanes_plus_rq_crt_mul_ntt(&mut out, &public, &secret_crt());
-    black_box(&out);
+    black_box(lanes_plus_rq_crt_mul_ntt(&public, &secret_crt()));
 }
 
 #[checkct]

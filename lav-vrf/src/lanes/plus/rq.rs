@@ -1,408 +1,223 @@
+//! The LANES+ ring `R_q = (Z/qZ)[X]/(X^32 + 1)`.
+//!
+//! LaV rounds by dividing a canonical coefficient `x` by `q0 = 61`. Since
+//! `q = q0 * p`, the residue `x mod q0` is exactly the discarded digit.
+//! We can work modulo the two primes separately until we need the quotient.
+//! See Esgin et al., [Section 6.5], and the [reference arithmetic] for the
+//! exact primes, scaling, and order of coefficients in the transcript.
+//!
+//! [Section 6.5]: https://opencryptology.org/2022/141/versions/20240114T061334Z.pdf#page=32
+//! [reference arithmetic]: https://gitlab.com/raykzhao/lav/-/blob/6d8a10c51cbedddbc315409a2308d48d874519cd/lanes_plus/lanes_plus_rq.c
+
 use super::Q0;
 use crate::lanes::{con_add, ntt};
-use core::ops::Mul;
+use core::{
+    array,
+    ops::{Add, AddAssign, Mul, Sub},
+};
 use module_lattice::ntt::pointwise_mul;
 
+pub(crate) const P: u64 = 2_281_701_377;
+const Q: u64 = Q0 * P;
+
+/// Integer coefficients in ascending degree order. Small responses and
+/// challenges use signed representatives. CRT lifts use `0..Q`.
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 #[repr(C)]
 pub struct Poly {
     pub poly: [i64; 32],
 }
-#[derive(Copy, Clone, Default)]
+
+/// Chinese remainder representation with canonical residues. The small
+/// limb stays in coefficient order. The large limb carries the Plantard
+/// factor `R = -2^64 mod P` in both coefficient and transform order.
+#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 #[repr(C)]
 pub struct Crt {
     pub poly_q0: [i32; 32],
     pub poly_p: [i64; 32],
 }
-pub(crate) const P: u64 = 2_281_701_377;
-const Q: u64 = Q0 * P;
+
+/// The constant polynomial -1 has only its degree-zero residues set.
+pub(crate) const NEG_ONE: Crt = {
+    let mut poly_q0 = [0; 32];
+    let mut poly_p = [0; 32];
+    poly_q0[0] = (Q0 - 1) as i32;
+    poly_p[0] = (P - R) as i64;
+    Crt { poly_q0, poly_p }
+};
+
+// Plantard multiplication returns a*b/R modulo P. The conversions below
+// first compute x/R for a nonnegative x of at most 40 bits. Multiplying
+// this by R^2 or R^3 then yields x or x*R, respectively. The second
+// products are below P^2, and P^2 + 2^32*P < 2^64 as required.
+const R: u64 = ntt::scale::<P>();
+const R2: u64 = R * R % P;
+const R3: u64 = R2 * R % P;
+
 #[inline]
-fn plantard(
-    a: u64,
-    b: u64,
-    r: u64,
-    q: u64,
-) -> u64 {
-    let c: u64 = a.wrapping_mul(b).wrapping_mul(r);
-    return (c >> 32 as ::core::ffi::c_int).wrapping_add(1 as u64).wrapping_mul(q)
-        >> 32 as ::core::ffi::c_int;
+pub(crate) fn modp(x: u64) -> u64 {
+    ntt::mul::<P>(ntt::mul::<P>(x, 1), R2)
 }
+
 #[inline]
-fn plantard_const(
-    a: u64,
-    b: u64,
-    q: u64,
-) -> u64 {
-    return plantard(a, b, 1 as u64, q);
+fn scaled(x: u64) -> u64 {
+    ntt::mul::<P>(ntt::mul::<P>(x, 1), R3)
 }
+
+/// For the small modulus a single multiplication by its own scale suffices.
+/// Even a full CRT lift times this factor is at most `Q * (Q0 - 1)`.
 #[inline]
-pub(crate) fn modq0(a: u64) -> u64 {
-    return plantard_const(a, 302405640552615601 as u64, Q0);
+pub(crate) fn modq0(x: u64) -> u64 {
+    ntt::mul::<Q0>(x, ntt::scale::<Q0>())
 }
-#[inline]
-fn modp_plantard(a: u64, b: u64) -> u64 {
-    return plantard(a, b, 5206161166958592001 as u64, P);
-}
-#[inline]
-fn modp_plantard_const(
-    a: u64,
-    b: u64,
-) -> u64 {
-    return plantard(a, b, 1 as u64, P);
-}
-#[inline]
-fn modp_plantard_convert(a: u64) -> u64 {
-    return plantard_const(a, 12191446746712278813 as u64, P);
-}
-#[inline]
-pub(crate) fn modp(a: u64) -> u64 {
-    return modp_plantard_convert(modp_plantard(a, 1 as u64));
-}
-#[inline]
-fn modp_then_convert(a: u64) -> u64 {
-    return plantard_const(
-        modp_plantard(a, 1 as u64),
-        17887517681337949457 as u64,
-        P,
-    );
-}
-#[inline]
-fn modq_crt_to_zz(
-    z_q0: u64,
-    z_p: u64,
-) -> u64 {
-    let x: u64 = modq0(z_q0);
-    return x
-        .wrapping_add(
-            Q0
-                .wrapping_mul(
-                    modp_plantard_convert(
-                        plantard_const(
-                            modp_plantard(z_p, 1 as u64)
-                                .wrapping_sub(x)
-                                .wrapping_add(P),
-                            9157516120954838369 as u64,
-                            P,
-                        ),
-                    ),
-                ),
-        );
-}
-#[inline]
-fn modq_crt_to_rounding(
-    z_q0: u64,
-    z_p: u64,
-) -> u64 {
-    let x: u64 = modq0(z_q0);
-    return modp_plantard_convert(
-        plantard_const(
-            modp_plantard(z_p, 1 as u64)
-                .wrapping_sub(x)
-                .wrapping_add(P),
-            9157516120954838369 as u64,
-            P,
-        ),
-    );
-}
-fn rq0_mul(
-    out: &mut [i32; 32],
-    a: &[i32; 32],
-    b: &[i32; 32],
-) {
-    let mut c: [i32; 64] = [0 as ::core::ffi::c_int; 64];
-    let mut z: [i32; 32] = [0 as ::core::ffi::c_int; 32];
-    let mut a1: [i32; 16] = [0; 16];
-    let mut b1: [i32; 16] = [0; 16];
-    let q0: u32 = Q0.wrapping_mul(1889 as u64) as u32;
-    for i in 0usize..16 {
-        a1[i as usize] = a[i] - a[i + 16];
-        b1[i as usize] = b[i + 16] - b[i];
+
+/// Split signed coefficients in `(-Q, Q)` into their two canonical residues.
+pub fn to_crt(a: &Poly) -> Crt {
+    // Adding Q once to negative coefficients puts both reductions in range
+    // without changing either residue.
+    let mut out = Crt::default();
+    for (i, &x) in a.poly.iter().enumerate() {
+        let x = con_add(x as u64, Q);
+        out.poly_q0[i] = modq0(x) as i32;
+        out.poly_p[i] = scaled(x) as i64;
     }
-    for i in 0usize..16 {
-        for j in 0usize..16 {
-            c[i.wrapping_add(j) as usize] = c[i.wrapping_add(j) as usize]
-                + a[i] * b[j];
-            c[i.wrapping_add(j).wrapping_add(32 as usize) as usize] = c[i
-                .wrapping_add(j)
-                .wrapping_add(32 as usize) as usize]
-                + a[i + 16]
-                    * b[j + 16];
-            z[i.wrapping_add(j) as usize] = z[i.wrapping_add(j) as usize]
-                + a1[i as usize] * b1[j as usize];
+    out
+}
+
+/// Recover `floor(x / Q0)` for the canonical lift `x` of each CRT coefficient.
+pub fn crt_round(a: &Crt) -> Poly {
+    // Write x = x0 + Q0*t with 0 <= x0 < Q0. Reducing modulo P gives
+    // t = (xp - x0)/Q0 mod P, where xp is the unscaled large residue.
+    // Since 0 <= t < P, the canonical solution is already the quotient.
+    // Since P mod 61 = 37 and 28*37 = 17*61 - 1, dividing 28*P + 1
+    // by 61 gives an integer Q0_INV satisfying 61*Q0_INV = 1 mod P.
+    const Q0_INV: u64 = (28 * P + 1) / Q0;
+    const { assert!(Q0 * Q0_INV % P == 1) }
+
+    Poly {
+        poly: array::from_fn(|i| {
+            // Remove R, then bias the difference by P to keep it in [0, 2P).
+            // Multiplication by Q0_INV contributes 1/R, canceled by R^2.
+            // The wider product fits since 2*P*Q0_INV + 2^32*P < 2^64.
+            let xp = ntt::mul::<P>(a.poly_p[i] as u64, 1);
+            let delta = xp + P - a.poly_q0[i] as u64;
+            ntt::mul::<P>(ntt::mul::<P>(delta, Q0_INV), R2) as i64
+        }),
+    }
+}
+
+/// Reattach the discarded digit to recover the canonical lift `x0 + Q0*t`.
+pub fn from_crt(a: &Crt) -> Poly {
+    let t = crt_round(a);
+    Poly {
+        poly: array::from_fn(|i| i64::from(a.poly_q0[i]) + Q0 as i64 * t.poly[i]),
+    }
+}
+
+/// Lift a rounded value `t` to `Q0*t`. Its residue modulo Q0 vanishes.
+pub fn lift_rounding(t: &Poly) -> Crt {
+    Crt {
+        poly_q0: [0; 32],
+        poly_p: t.poly.map(|x| scaled(Q0 * x as u64) as i64),
+    }
+}
+
+/// Multiply modulo `X^32 + 1` with one Karatsuba split (Knuth, TAOCP,
+/// vol. 2, Section 4.3.3, part A). Each caller supplies the subtraction
+/// and multiplication for its coefficient representation. Both `i32`
+/// and `i64` have zero as their default value and hold the partial sums.
+fn negacyclic<T>(
+    a: &[T; 32],
+    b: &[T; 32],
+    difference: impl Fn(T, T) -> T,
+    product: impl Fn(T, T) -> T,
+) -> [T; 32]
+where
+    T: Copy + Default + Add<Output = T> + AddAssign + Sub<Output = T>,
+{
+    // Write a = a0 + X^16*a1 and likewise for b. The cross term
+    // a0*b1 + a1*b0 equals (a0 - a1)*(b1 - b0) + a0*b0 + a1*b1.
+    // Thus three length-16 convolutions suffice in place of four.
+    let da: [_; 16] = array::from_fn(|i| difference(a[i], a[i + 16]));
+    let db: [_; 16] = array::from_fn(|i| difference(b[i + 16], b[i]));
+    let mut lo = [T::default(); 32];
+    let mut hi = [T::default(); 32];
+    let mut diff = [T::default(); 32];
+    for i in 0..16 {
+        for j in 0..16 {
+            lo[i + j] += product(a[i], b[j]);
+            hi[i + j] += product(a[i + 16], b[j + 16]);
+            diff[i + j] += product(da[i], db[j]);
         }
     }
-    for i in 0usize..16 {
-        let x = c[i
-            .wrapping_add((32 as ::core::ffi::c_int / 2 as ::core::ffi::c_int) as usize)
-            as usize] + c[i.wrapping_add(32 as usize) as usize];
-        c[i.wrapping_add((32 as ::core::ffi::c_int / 2 as ::core::ffi::c_int) as usize)
-            as usize] = x + c[i as usize] + z[i as usize];
-        c[i.wrapping_add(32 as usize) as usize] = x
-            + c[i
-                .wrapping_add(
-                    (32 as ::core::ffi::c_int / 2 as ::core::ffi::c_int
-                        * 3 as ::core::ffi::c_int) as usize,
-                ) as usize]
-            + z[i
-                .wrapping_add(
-                    (32 as ::core::ffi::c_int / 2 as ::core::ffi::c_int) as usize,
-                ) as usize];
+
+    // X^32 = -1 makes the product lo - hi + X^16*cross. Split
+    // cross = diff + lo + hi at degree 16, so its upper half wraps
+    // around with its sign reversed and its lower half shifts up.
+    let mut out = [T::default(); 32];
+    for i in 0..16 {
+        let cross_lo = diff[i] + lo[i] + hi[i];
+        let cross_hi = diff[i + 16] + lo[i + 16] + hi[i + 16];
+        out[i] = lo[i] - hi[i] - cross_hi;
+        out[i + 16] = lo[i + 16] - hi[i + 16] + cross_lo;
     }
-    for i in 0usize..32 {
-        out[i] = modq0(
-            ((c[i as usize] - c[i.wrapping_add(32 as usize) as usize]) as u32)
-                .wrapping_add(q0) as u64,
-        ) as i32;
+    out
+}
+
+/// Multiply signed polynomials over the integers. LaV uses this for a
+/// small challenge times a ternary secret or centered rounding digit.
+pub fn mul(a: &Poly, b: &Poly) -> Poly {
+    Poly {
+        poly: negacyclic(&a.poly, &b.poly, Sub::sub, Mul::mul),
     }
 }
-fn rp_mul(
-    out: &mut [i64; 32],
-    a: &[i64; 32],
-    b: &[i64; 32],
-) {
-    let mut c: [i64; 64] = [
-        0 as ::core::ffi::c_int as i64,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-    ];
-    let mut z: [i64; 32] = [
-        0 as ::core::ffi::c_int as i64,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-    ];
-    let mut a1: [i64; 16] = [0; 16];
-    let mut b1: [i64; 16] = [0; 16];
-    let p0: u64 = P.wrapping_mul(64 as u64);
-    for i in 0usize..16 {
-        a1[i as usize] = con_add(
-            (a[i]
-                - a[i + 16]) as u64,
-            P,
-        ) as i64;
-        b1[i as usize] = con_add(
-            (b[i + 16] - b[i]) as u64,
-            P,
-        ) as i64;
-    }
-    for i in 0usize..16 {
-        for j in 0usize..16 {
-            c[i.wrapping_add(j) as usize] = (c[i.wrapping_add(j) as usize] as u64)
-                .wrapping_add(
-                    modp_plantard(
-                        a[i] as u64,
-                        b[j] as u64,
-                    ),
-                ) as i64;
-            c[i.wrapping_add(j).wrapping_add(32 as usize) as usize] = (c[i
-                .wrapping_add(j)
-                .wrapping_add(32 as usize) as usize] as u64)
-                .wrapping_add(
-                    modp_plantard(
-                        a[i + 16] as u64,
-                        b[j + 16] as u64,
-                    ),
-                ) as i64;
-            z[i.wrapping_add(j) as usize] = (z[i.wrapping_add(j) as usize] as u64)
-                .wrapping_add(
-                    modp_plantard(
-                        a1[i as usize] as u64,
-                        b1[j as usize] as u64,
-                    ),
-                ) as i64;
-        }
-    }
-    for i in 0usize..16 {
-        let x = c[i
-            .wrapping_add((32 as ::core::ffi::c_int / 2 as ::core::ffi::c_int) as usize)
-            as usize] + c[i.wrapping_add(32 as usize) as usize];
-        c[i.wrapping_add((32 as ::core::ffi::c_int / 2 as ::core::ffi::c_int) as usize)
-            as usize] = x + c[i as usize] + z[i as usize];
-        c[i.wrapping_add(32 as usize) as usize] = x
-            + c[i
-                .wrapping_add(
-                    (32 as ::core::ffi::c_int / 2 as ::core::ffi::c_int
-                        * 3 as ::core::ffi::c_int) as usize,
-                ) as usize]
-            + z[i
-                .wrapping_add(
-                    (32 as ::core::ffi::c_int / 2 as ::core::ffi::c_int) as usize,
-                ) as usize];
-    }
-    for i in 0usize..32 {
-        out[i] = modp(
-            ((c[i as usize] - c[i.wrapping_add(32 as usize) as usize]) as u64)
-                .wrapping_add(p0),
-        ) as i64;
+
+pub fn add(a: &Poly, b: &Poly) -> Poly {
+    Poly {
+        poly: array::from_fn(|i| a.poly[i] + b.poly[i]),
     }
 }
-const INV_N: u64 = 17_870_283_321_658_773_263;
-const ROOT: &[u64; 32] = &[
-    0 as ::core::ffi::c_int as u64,
-    2783139825253419406 as ::core::ffi::c_ulonglong,
-    3911378489849582285 as ::core::ffi::c_ulonglong,
-    13739625824342667076 as ::core::ffi::c_ulonglong,
-    4994613084452191226 as ::core::ffi::c_ulonglong,
-    16297715451121493485 as ::core::ffi::c_ulonglong,
-    4051950905875537496 as ::core::ffi::c_ulonglong,
-    4070360109897766091 as ::core::ffi::c_ulonglong,
-    16360022090938337443 as ::core::ffi::c_ulonglong,
-    1260801841781336139 as ::core::ffi::c_ulonglong,
-    12347148887385238591 as ::core::ffi::c_ulonglong,
-    10108794226251210854 as ::core::ffi::c_ulonglong,
-    4446540784799406064 as ::core::ffi::c_ulonglong,
-    2107078276361782921 as ::core::ffi::c_ulonglong,
-    11253043720455412487 as ::core::ffi::c_ulonglong,
-    10393881066195588874 as ::core::ffi::c_ulonglong,
-    1753865598974529551 as ::core::ffi::c_ulonglong,
-    8200875624690353608 as ::core::ffi::c_ulonglong,
-    3075946716311312389 as ::core::ffi::c_ulonglong,
-    7243959789694319171 as ::core::ffi::c_ulonglong,
-    15736952046595310287 as ::core::ffi::c_ulonglong,
-    11676164697241627020 as ::core::ffi::c_ulonglong,
-    10221969561304064888 as ::core::ffi::c_ulonglong,
-    17610057482526632308 as ::core::ffi::c_ulonglong,
-    14775384477036034218 as ::core::ffi::c_ulonglong,
-    11997607818876581650 as ::core::ffi::c_ulonglong,
-    15850513722546204792 as ::core::ffi::c_ulonglong,
-    1617940859020368167 as ::core::ffi::c_ulonglong,
-    13340419621597671200 as ::core::ffi::c_ulonglong,
-    14996773544331067353 as ::core::ffi::c_ulonglong,
-    14483582337489380100 as ::core::ffi::c_ulonglong,
-    14136608636715099242 as ::core::ffi::c_ulonglong,
-];
-const ROOT_INV: &[u64; 32] = &[
-    0 as ::core::ffi::c_int as u64,
-    7983477412708759476 as ::core::ffi::c_ulonglong,
-    4707118249366884541 as ::core::ffi::c_ulonglong,
-    14535365583859969332 as ::core::ffi::c_ulonglong,
-    14376383963811785526 as ::core::ffi::c_ulonglong,
-    14394793167834014121 as ::core::ffi::c_ulonglong,
-    2149028622588058132 as ::core::ffi::c_ulonglong,
-    13452130989257360391 as ::core::ffi::c_ulonglong,
-    8052863007513962743 as ::core::ffi::c_ulonglong,
-    7193700353254139130 as ::core::ffi::c_ulonglong,
-    16339665797347768696 as ::core::ffi::c_ulonglong,
-    14000203288910145553 as ::core::ffi::c_ulonglong,
-    8337949847458340763 as ::core::ffi::c_ulonglong,
-    6099595186324313026 as ::core::ffi::c_ulonglong,
-    17185942231928215478 as ::core::ffi::c_ulonglong,
-    2086721982771214174 as ::core::ffi::c_ulonglong,
-    4310135436994452375 as ::core::ffi::c_ulonglong,
-    3963161736220171517 as ::core::ffi::c_ulonglong,
-    3449970529378484264 as ::core::ffi::c_ulonglong,
-    5106324452111880417 as ::core::ffi::c_ulonglong,
-    16828803214689183450 as ::core::ffi::c_ulonglong,
-    2596230351163346825 as ::core::ffi::c_ulonglong,
-    6449136254832969967 as ::core::ffi::c_ulonglong,
-    3671359596673517399 as ::core::ffi::c_ulonglong,
-    836686591182919309 as ::core::ffi::c_ulonglong,
-    8224774512405486729 as ::core::ffi::c_ulonglong,
-    6770579376467924597 as ::core::ffi::c_ulonglong,
-    2709792027114241330 as ::core::ffi::c_ulonglong,
-    11202784284015232446 as ::core::ffi::c_ulonglong,
-    15370797357398239228 as ::core::ffi::c_ulonglong,
-    10245868449019198009 as ::core::ffi::c_ulonglong,
-    16692878474735022066 as ::core::ffi::c_ulonglong,
-];
+
+// An NTT of length 32 modulo X^32 + 1 needs a primitive 64th root.
+// Of the two field group orders, only P - 1 is divisible by 64.
+// The C implementation fixes this choice of root and its bit-reversed
+// powers. The inputs already carry R, so the transform preserves it.
+const TRANSFORM: ntt::Transform<P> = ntt::Transform::new(216_937_880);
+
 pub fn rp_ntt(a: &mut [i64; 32]) {
-    ntt::forward(a, ROOT, P, modp_plantard_const, core::convert::identity);
+    TRANSFORM.forward(a);
 }
 
 pub fn rp_intt(a: &mut [i64; 32]) {
-    ntt::inverse(a, ROOT_INV, P, modp_plantard_const, INV_N);
+    TRANSFORM.inverse(a);
 }
 
-/// A coefficient of the fully split NTT modulo P, in Plantard representation.
+/// Multiply the small limbs in coefficient order, even for transformed inputs.
+fn mul_q0(a: &[i32; 32], b: &[i32; 32]) -> [i32; 32] {
+    // Each signed coefficient sums 32 products of residues at most 60.
+    // Adding a multiple of Q0 above 32*60^2 keeps reduction unsigned.
+    const BIAS: i32 = (32 * (Q0 - 1).pow(2)).div_ceil(Q0) as i32 * Q0 as i32;
+    negacyclic(a, b, Sub::sub, Mul::mul).map(|x| modq0((x + BIAS) as u64) as i32)
+}
+
+/// Multiply in coefficient order in both limbs.
+pub fn crt_mul(a: &Crt, b: &Crt) -> Crt {
+    // Reduce the two differences before Plantard multiplication. For
+    // scaled factors the product is (x*R)*(y*R)/R = x*y*R.
+    let difference = |x: i64, y: i64| con_add((x - y) as u64, P) as i64;
+    let product = |x: i64, y: i64| ntt::mul::<P>(x as u64, y as u64) as i64;
+    let large = negacyclic(&a.poly_p, &b.poly_p, difference, product);
+
+    // Each of lo and hi lies in [0, 16P), and cross in [0, 48P).
+    // Bias lo - hi +/- cross by 64P before the final reduction.
+    Crt {
+        poly_q0: mul_q0(&a.poly_q0, &b.poly_q0),
+        poly_p: large.map(|x| modp((x + 64 * P as i64) as u64) as i64),
+    }
+}
+
+/// A scaled coordinate in the fully split ring modulo P.
 #[derive(Clone, Copy)]
 struct PlantardP(i64);
 
@@ -410,322 +225,64 @@ impl Mul for PlantardP {
     type Output = Self;
 
     fn mul(self, rhs: Self) -> Self {
-        Self(modp_plantard(self.0 as u64, rhs.0 as u64) as i64)
+        Self(ntt::mul::<P>(self.0 as u64, rhs.0 as u64) as i64)
     }
 }
 
-pub fn crt_mul(
-    out: &mut Crt,
-    a: &Crt,
-    b: &Crt,
-) {
-    rq0_mul(&mut out.poly_q0, &a.poly_q0, &b.poly_q0);
-    rp_mul(&mut out.poly_p, &a.poly_p, &b.poly_p);
-}
-pub fn crt_mul_ntt(
-    out: &mut Crt,
-    a: &Crt,
-    b: &Crt,
-) {
-    rq0_mul(&mut out.poly_q0, &a.poly_q0, &b.poly_q0);
+/// Multiply with both large limbs in transform order.
+pub fn crt_mul_ntt(a: &Crt, b: &Crt) -> Crt {
+    // Each coordinate is an evaluation at a root of X^32 + 1, so
+    // polynomial multiplication becomes pointwise multiplication.
     // Small blocks let LLVM eliminate the conversions to and from PlantardP.
     const BLOCK: usize = 2;
+    let mut poly_p = [0; 32];
     for i in (0..32).step_by(BLOCK) {
-        let lhs: [_; BLOCK] = core::array::from_fn(|j| PlantardP(a.poly_p[i + j]));
-        let rhs = core::array::from_fn(|j| PlantardP(b.poly_p[i + j]));
+        let lhs: [_; BLOCK] = array::from_fn(|j| PlantardP(a.poly_p[i + j]));
+        let rhs = array::from_fn(|j| PlantardP(b.poly_p[i + j]));
         let product = pointwise_mul(&lhs, &rhs);
-        out.poly_p[i..i + BLOCK].copy_from_slice(&product.map(|x| x.0));
+        poly_p[i..i + BLOCK].copy_from_slice(&product.map(|x| x.0));
     }
-}
-pub fn crt_modq(a: &mut Crt) {
-    for i in 0usize..32 {
-        a.poly_q0[i as usize] = modq0(a.poly_q0[i as usize] as u64)
-            as i32;
-        a.poly_p[i as usize] = modp(a.poly_p[i as usize] as u64)
-            as i64;
-    }
-}
-pub fn crt_add_assign_nomodq(a: &mut Crt, b: &Crt) {
-    for i in 0..a.poly_q0.len() {
-        a.poly_q0[i] += b.poly_q0[i];
-        a.poly_p[i] += b.poly_p[i];
+    Crt {
+        poly_q0: mul_q0(&a.poly_q0, &b.poly_q0),
+        poly_p,
     }
 }
 
-#[cfg(any(target_arch = "x86", target_arch = "x86_64", target_arch = "aarch64"))]
-pub fn crt_add_assign(a: &mut Crt, b: &Crt) {
-    crt_add_assign_nomodq(a, b);
-    crt_modq(a);
-}
-
-pub fn crt_sub_assign_nomodq(a: &mut Crt, b: &Crt) {
-    for i in 0..a.poly_q0.len() {
-        a.poly_q0[i] = ((a.poly_q0[i] - b.poly_q0[i]) as u64).wrapping_add(Q0) as i32;
-        a.poly_p[i] = ((a.poly_p[i] - b.poly_p[i]) as u64).wrapping_add(P) as i64;
+/// Subtract in each limb. The difference lies in `(-m, m)` for its
+/// modulus `m`, so adding `m` once to negative results suffices.
+pub fn crt_sub(a: &Crt, b: &Crt) -> Crt {
+    Crt {
+        poly_q0: array::from_fn(|i| con_add((a.poly_q0[i] - b.poly_q0[i]) as u64, Q0) as i32),
+        poly_p: array::from_fn(|i| con_add((a.poly_p[i] - b.poly_p[i]) as u64, P) as i64),
     }
 }
 
-pub fn crt_sub_assign(a: &mut Crt, b: &Crt) {
-    crt_sub_assign_nomodq(a, b);
-    crt_modq(a);
+/// Dot product in coefficient order.
+pub fn crt_dot(a: &[Crt], b: &[Crt]) -> Crt {
+    dot(a, b, crt_mul)
 }
-fn inner_product(
-    out: &mut Crt,
-    a: &[Crt],
-    b: &[Crt],
-    mul: impl Fn(&mut Crt, &Crt, &Crt),
-) {
+
+/// Dot product with the large limbs in transform order.
+pub fn crt_dot_ntt(a: &[Crt], b: &[Crt]) -> Crt {
+    dot(a, b, crt_mul_ntt)
+}
+
+fn dot(a: &[Crt], b: &[Crt], multiply: impl Fn(&Crt, &Crt) -> Crt) -> Crt {
     assert_eq!(a.len(), b.len(), "inner product dimensions must match");
-    let mut terms = a.iter().zip(b);
-    let Some((a0, b0)) = terms.next() else {
-        *out = Crt::default();
-        return;
-    };
-    mul(out, a0, b0);
-    let mut term = Crt::default();
-    for (a, b) in terms {
-        mul(&mut term, a, b);
-        crt_add_assign_nomodq(out, &term);
-    }
-}
 
-pub fn crt_inner_product_nomodq(
-    out: &mut Crt,
-    a: &[Crt],
-    b: &[Crt],
-) {
-    inner_product(out, a, b, crt_mul);
-}
-
-pub fn crt_inner_product_nomodq_ntt(
-    out: &mut Crt,
-    a: &[Crt],
-    b: &[Crt],
-) {
-    inner_product(out, a, b, crt_mul_ntt);
-}
-
-pub fn crt_inner_product_ntt(
-    out: &mut Crt,
-    a: &[Crt],
-    b: &[Crt],
-) {
-    crt_inner_product_nomodq_ntt(out, a, b);
-    crt_modq(out);
-}
-pub fn to_crt(
-    out: &mut Crt,
-    in_0: &Poly,
-) {
-    for i in 0usize..32 {
-        let x: u64 = con_add(
-            in_0.poly[i as usize] as u64,
-            Q,
-        );
-        out.poly_q0[i as usize] = modq0(x) as i32;
-        out.poly_p[i as usize] = modp_then_convert(x) as i64;
-    }
-}
-pub fn from_crt(
-    out: &mut Poly,
-    in_0: &Crt,
-) {
-    for i in 0usize..32 {
-        out.poly[i as usize] = modq_crt_to_zz(
-            in_0.poly_q0[i as usize] as u64,
-            in_0.poly_p[i as usize] as u64,
-        ) as i64;
-    }
-}
-pub fn crt_to_rounding(
-    out: &mut Poly,
-    in_0: &Crt,
-) {
-    for i in 0usize..32 {
-        out.poly[i as usize] = modq_crt_to_rounding(
-            in_0.poly_q0[i as usize] as u64,
-            in_0.poly_p[i as usize] as u64,
-        ) as i64;
-    }
-}
-pub fn rounding_mulq0_to_crt(
-    out: &mut Crt,
-    in_0: &Poly,
-) {
-    for i in 0usize..32 {
-        out.poly_q0[i as usize] = 0 as ::core::ffi::c_int as i32;
-        out.poly_p[i as usize] = modp_then_convert(
-            Q0.wrapping_mul(in_0.poly[i as usize] as u64),
-        ) as i64;
-    }
-}
-pub fn mul(a: &Poly, b: &Poly) -> Poly {
-    let mut out = Poly::default();
-    let mut c: [i64; 64] = [
-        0 as ::core::ffi::c_int as i64,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-    ];
-    let mut z: [i64; 32] = [
-        0 as ::core::ffi::c_int as i64,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-    ];
-    let mut a1: [i64; 16] = [0; 16];
-    let mut b1: [i64; 16] = [0; 16];
-    for i in 0usize..16 {
-        a1[i as usize] = a.poly[i as usize]
-            - a
-                .poly[i
-                .wrapping_add(
-                    (32 as ::core::ffi::c_int / 2 as ::core::ffi::c_int) as usize,
-                ) as usize];
-        b1[i as usize] = b
-            .poly[i
-            .wrapping_add((32 as ::core::ffi::c_int / 2 as ::core::ffi::c_int) as usize)
-            as usize] - b.poly[i as usize];
-    }
-    for i in 0usize..16 {
-        for j in 0usize..16 {
-            c[i.wrapping_add(j) as usize] = c[i.wrapping_add(j) as usize]
-                + a.poly[i as usize] * b.poly[j as usize];
-            c[i.wrapping_add(j).wrapping_add(32 as usize) as usize] = c[i
-                .wrapping_add(j)
-                .wrapping_add(32 as usize) as usize]
-                + a
-                    .poly[i
-                    .wrapping_add(
-                        (32 as ::core::ffi::c_int / 2 as ::core::ffi::c_int) as usize,
-                    ) as usize]
-                    * b
-                        .poly[j
-                        .wrapping_add(
-                            (32 as ::core::ffi::c_int / 2 as ::core::ffi::c_int)
-                                as usize,
-                        ) as usize];
-            z[i.wrapping_add(j) as usize] = z[i.wrapping_add(j) as usize]
-                + a1[i as usize] * b1[j as usize];
+    // With 40 terms each limb sums to less than 40 times its modulus.
+    // This fits the accumulators, so one reduction per sum suffices.
+    let mut sum = Crt::default();
+    for (x, y) in a.iter().zip(b) {
+        let term = multiply(x, y);
+        for i in 0..32 {
+            sum.poly_q0[i] += term.poly_q0[i];
+            sum.poly_p[i] += term.poly_p[i];
         }
     }
-    for i in 0usize..16 {
-        let x = c[i
-            .wrapping_add((32 as ::core::ffi::c_int / 2 as ::core::ffi::c_int) as usize)
-            as usize] + c[i.wrapping_add(32 as usize) as usize];
-        c[i.wrapping_add((32 as ::core::ffi::c_int / 2 as ::core::ffi::c_int) as usize)
-            as usize] = x + c[i as usize] + z[i as usize];
-        c[i.wrapping_add(32 as usize) as usize] = x
-            + c[i
-                .wrapping_add(
-                    (32 as ::core::ffi::c_int / 2 as ::core::ffi::c_int
-                        * 3 as ::core::ffi::c_int) as usize,
-                ) as usize]
-            + z[i
-                .wrapping_add(
-                    (32 as ::core::ffi::c_int / 2 as ::core::ffi::c_int) as usize,
-                ) as usize];
+    for i in 0..32 {
+        sum.poly_q0[i] = modq0(sum.poly_q0[i] as u64) as i32;
+        sum.poly_p[i] = modp(sum.poly_p[i] as u64) as i64;
     }
-    for i in 0usize..32 {
-        out.poly[i as usize] = c[i as usize]
-            - c[i.wrapping_add(32 as usize) as usize];
-    }
-    out
-}
-pub fn add(
-    out: &mut Poly,
-    a: &Poly,
-    b: &Poly,
-) {
-    for i in 0usize..32 {
-        out.poly[i as usize] = a.poly[i as usize] + b.poly[i as usize];
-    }
+    sum
 }

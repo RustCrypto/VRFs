@@ -4,19 +4,28 @@
 //!
 //! See the [protocol notes] for the equations, parameter choices, and test vectors.
 //!
+//! The compact transcript replaces two interactive LANES challenges with
+//! SHAKE256 digests. Only the final digest travels with the proof. Starting
+//! with its sparse challenge, the verifier reconstructs the high mask parts
+//! and recomputes both rounds. The verifier compares the full digest because
+//! expanding a seed to a challenge need not be one-to-one.
+//!
 //! [protocol notes]: https://github.com/RustCrypto/VRFs/blob/master/lav-vrf/COMPACT.md
 
 mod commitment;
 
 pub(crate) use commitment::{
-    COEFFICIENTS, Hints, MAX_HINTS, Opening, RESPONSE_BOUND, STEP, recover_mask,
+    COEFFICIENTS, Hints, MAX_HINTS, Opening, RESPONSE_BOUND, STEP, recover_mask, round_quotient,
 };
 #[cfg(any(target_arch = "x86", target_arch = "x86_64", target_arch = "aarch64"))]
 pub(crate) use commitment::{high_mask, make_hints, split_commitment};
 
 use crate::{
     Lav128, ParameterSet,
-    lanes::{plus::rq, rqhat, sampler},
+    lanes::{
+        plus::{absorb_hat, rq},
+        rqhat, sampler,
+    },
     prg::Aes256Ctr,
 };
 use shake::{ExtendableOutput, Shake256, Update};
@@ -41,12 +50,15 @@ use shake::{ExtendableOutput, Shake256, Update};
 ///   digest. The verifier re-derives the challenges for both inner LANES rounds
 ///   and reconstructs the two inner polynomials `v` and `v′` from the verification
 ///   equations.
-/// - **Power-of-two rounding.** Before computing the outer challenge, the prover
-///   rounds the coefficients of the seven top commitment polynomials. The encoding
-///   drops 13 low bits per coefficient.
+/// - **Power-of-two rounding.** For each coefficient of the seven top rows,
+///   write `t0 = 8192*T + t_low` with `-4096 < t_low <= 4096`. The prover
+///   hashes the NTT of `8192*T` before deriving the outer challenge. Sending
+///   `T` lets the verifier reproduce that hash input exactly. The six witness
+///   commitments retain full precision.
 /// - **Compressed openings.** The identity block in the commitment matrix lets
 ///   the prover send 15 of the 22 inner response polynomials. Sparse hints let
 ///   the verifier recover the high parts of the seven first-round masks.
+///   The discarded `t_low` stays private. See the [worked example].
 ///
 /// # Papers
 ///
@@ -68,7 +80,8 @@ use shake::{ExtendableOutput, Shake256, Update};
 /// [ens20]: https://eprint.iacr.org/2020/518.pdf#page=19
 /// [lav-paper]: https://opencryptology.org/2022/141/versions/20240114T061334Z.pdf#page=34
 /// [lns21]: https://eprint.iacr.org/2020/1448.pdf#page=24
-/// [protocol notes]: https://github.com/RustCrypto/VRFs/blob/b0cba0eb593ee1327ea25b9d00509c862bee9e43/lav-vrf/COMPACT.md
+/// [protocol notes]: https://github.com/RustCrypto/VRFs/blob/master/lav-vrf/COMPACT.md
+/// [worked example]: https://github.com/RustCrypto/VRFs/blob/master/lav-vrf/COMPACT.md#why-the-verifier-can-still-open-the-mask
 ///
 /// # Example
 ///
@@ -98,13 +111,15 @@ impl ParameterSet for Lav128Compact {
     const REJECTION_BOUND: u64 = Lav128::REJECTION_BOUND;
 }
 
-pub(crate) const OUTER_DOMAIN: &[u8] = b"RustCrypto/LaV/Lav128Compact/v1/outer\0";
-const DOMAIN: &[u8] = b"RustCrypto/LaV/Lav128Compact/v1/";
-fn hash(label: &[u8]) -> Shake256 {
+/// Each v1 hash begins with its zero-terminated domain and a 32-byte seed
+/// or preceding digest. The remaining fields have fixed lengths, except
+/// for the message at the very end of the public statement.
+pub(crate) fn hash(label: &[u8], initial: &[u8; 32]) -> Shake256 {
     let mut h = Shake256::default();
-    h.update(DOMAIN);
+    h.update(b"RustCrypto/LaV/Lav128Compact/v1/");
     h.update(label);
     h.update(&[0]);
+    h.update(initial);
     h
 }
 
@@ -114,72 +129,84 @@ fn finish(h: Shake256) -> [u8; 32] {
     out
 }
 
-fn outer_poly(h: &mut Shake256, poly: &rq::Poly) {
-    for x in poly.poly {
-        h.update(&x.to_le_bytes());
+// The v1 statement digests encode outer coefficients as signed 64-bit
+// words, including the key and output normally serialized as u32.
+fn absorb_outer(h: &mut Shake256, poly: &rq::Poly) {
+    let mut row = [0; 32 * 8];
+    for (bytes, x) in row.chunks_exact_mut(8).zip(&poly.poly) {
+        bytes.copy_from_slice(&x.to_le_bytes());
     }
+    h.update(&row);
 }
 
-fn inner_poly(h: &mut Shake256, poly: &rqhat::Poly) {
-    for x in poly.poly {
-        h.update(&(x as u32).to_le_bytes());
-    }
-}
-
+/// Bind the entire public claim before deriving the prover's coins or
+/// hashing the outer commitment.
 pub(crate) fn statement(
     setup: &[u8; 32],
     key: &[rq::Poly],
     value: &rq::Poly,
     msg: &[u8],
 ) -> [u8; 32] {
-    let mut h = hash(b"statement");
-    h.update(setup);
-    for p in key {
-        outer_poly(&mut h, p);
+    let mut h = hash(b"statement", setup);
+    for p in key.iter().chain([value]) {
+        absorb_outer(&mut h, p);
     }
-    outer_poly(&mut h, value);
     h.update(msg);
     finish(h)
 }
 
+/// Derive the private AES key from fresh randomness and the claim digest.
 #[cfg(any(target_arch = "x86", target_arch = "x86_64", target_arch = "aarch64"))]
 pub(crate) fn coins(seed: &[u8; 32], statement: &[u8; 32]) -> [u8; 32] {
-    let mut h = hash(b"coins");
-    h.update(seed);
+    let mut h = hash(b"coins", seed);
     h.update(statement);
     finish(h)
 }
 
+/// Bind the full outer digest and both responses before entering LANES.
 pub(crate) fn inner_statement(outer: &[u8; 32], z: &[rq::Poly], f: &rq::Poly) -> [u8; 32] {
-    let mut h = hash(b"inner");
-    h.update(outer);
-    for p in z {
-        outer_poly(&mut h, p);
+    let mut h = hash(b"inner", outer);
+    for p in z.iter().chain([f]) {
+        absorb_outer(&mut h, p);
     }
-    outer_poly(&mut h, f);
     finish(h)
 }
 
+/// The first verifier move of ENS20, Fig. 3. The four polynomial weights
+/// combine the ternary constraints, and the 64 scalars combine the linear
+/// equations. The second round binds both challenges through their seed.
+pub(crate) struct FirstRound {
+    pub(crate) seed: [u8; 32],
+    pub(crate) alpha: [rqhat::Poly; 4],
+    pub(crate) gamma: [i64; 64],
+}
+
+/// Reproduce both first-round challenges from the same public data.
 pub(crate) fn first_round(
     base: &[u8; 32],
     t_n0: &rqhat::Poly,
     high: &[rqhat::Poly; 7],
-    alpha: &mut [rqhat::Poly],
-    gamma: &mut [i64],
-) -> [u8; 32] {
-    let mut h = hash(b"round1");
-    h.update(base);
-    inner_poly(&mut h, t_n0);
+) -> FirstRound {
+    // Both fields use 32-bit words. Bind the first auxiliary commitment in
+    // NTT form, then the seven reconstructed high masks in coefficient order.
+    let mut h = hash(b"round1", base);
+    absorb_hat(&mut h, t_n0);
     for p in high {
-        inner_poly(&mut h, p);
+        absorb_hat(&mut h, p);
     }
     let seed = finish(h);
-    // ENS20 Fig. 3 samples both verifier challenges in the same move.
-    sampler::rqhat_1d(alpha, &mut Aes256Ctr::new(&seed, 0));
-    sampler::rqhat(gamma, &mut Aes256Ctr::new(&seed, 1));
-    seed
+
+    // Distinct AES nonces give the polynomial and scalar challenges
+    // separate streams even when rejection sampling consumes extra words.
+    let mut alpha = [rqhat::Poly::default(); 4];
+    let mut gamma = [0; 64];
+    sampler::polys(&mut alpha, &mut Aes256Ctr::new(&seed, 0));
+    sampler::coefficients(&mut gamma, &mut Aes256Ctr::new(&seed, 1));
+    FirstRound { seed, alpha, gamma }
 }
 
+/// Bind the remaining commitments and the two openings reconstructed
+/// by the verifier. The result is the 32-byte seed in the proof header.
 pub(crate) fn last_round(
     first: &[u8; 32],
     t_n: &[rqhat::Poly; 3],
@@ -187,16 +214,14 @@ pub(crate) fn last_round(
     v: &rqhat::Poly,
     v_prime: &rqhat::Poly,
 ) -> [u8; 32] {
-    let mut state = hash(b"round2");
-    state.update(first);
+    let mut state = hash(b"round2", first);
     for p in [&t_n[1], &t_n[2], h, v, v_prime] {
-        inner_poly(&mut state, p);
+        absorb_hat(&mut state, p);
     }
     finish(state)
 }
 
+/// Nonce 2 expands the final digest into the sparse LANES challenge.
 pub(crate) fn challenge(seed: &[u8; 32]) -> rqhat::Poly16 {
-    let mut c = rqhat::Poly16::default();
-    sampler::c(&mut c, &mut Aes256Ctr::new(seed, 2));
-    c
+    sampler::challenge(&mut Aes256Ctr::new(seed, 2))
 }

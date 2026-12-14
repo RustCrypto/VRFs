@@ -8,8 +8,8 @@ proof requires a fresh evaluation with its own proving randomness.
 **Security is unknown. Use disposable keys.** The `128` in the name identifies
 the source parameter set. We have no binding or zero-knowledge analysis for
 these compression parameters and the C sampler together. In particular, the
-sufficient binding bound in [LNS21a, Appendix B.4] gives
-`8 × 128 × max(β, 2γ + 1) ≥ 135,283,712`, exceeding our modulus 67,112,897.
+sufficient binding bound in [LNS21a, Lemma B.6] and [Appendix B.4] gives
+`8 * 128 * max(beta, 2*gamma + 1) >= 135,283,712`, exceeding our modulus 67,112,897.
 That bound provides no concrete security guarantee here. LNS21a also analyzes
 a rejection sampler for the transmitted Gaussian response. This experiment
 retains the C response sampler and enforces a length bound. Its secret-dependent
@@ -31,30 +31,101 @@ proposed instantiation. The numbers below count every byte of this format.
 
 ## Compressed opening
 
-Work in the degree-128 LANES ring with modulus `q = 67,112,897`. In C order
-`B0 = [I₇ | B′]` and `t0 = r₂ + B′r₁`. Apply `Power2Round` in the
-**coefficient domain**, writing `t0 = 8192 T + t_low (mod q)` with
-`−4096 < t_low ≤ 4096`. The outer transcript commits to the NTT of `8192 T`.
-The six message commitments and the other nine matrix rows use the reference
-arithmetic. Those nine rows have zero entries in the first seven columns.
+**The verifier never recovers the discarded bits of `t0`.** The prover
+rounds the commitment *before* deriving the outer challenge. The decoder
+reconstructs that rounded commitment exactly. The hints solve a different
+problem later, when the verifier needs the high part of a mask to replay
+the first inner round.
 
-1. Sample Gaussian masks for the 15 retained coordinates. Set `w = B′y`
-   and commit to `HighBits(w)` in the first inner round. Compute
-   `z₁ = y + c r₁` after deriving the sparse challenge `c`.
-2. For each coefficient set `e = c t_low` and `l = w − c r₂`. Use centered
-   representatives for bounds. Reject if `|c r₂| > 192`, `|e| ≥ γ`,
-   `|LowBits(l)| ≥ γ − 192`, or `HighBits(l) ≠ HighBits(w)`.
-3. The verifier can compute `a = B′z₁ − c·8192 T = l + e`. Send a hint bit
-   wherever `HighBits(a) ≠ HighBits(l)`. `UseHint(a, hint)` recovers the
-   committed high part with the cyclic wrap and tie rules in LNS21a Fig. 5.
-4. Both parties require `‖z₁‖² < floor(403616040 × 15 / 22)` and at most
-   128 set hints among 896 positions. A compact-opening rejection restarts
-   with a fresh commitment and masks.
+| Quantity | What the verifier needs | How it gets it |
+| --- | --- | --- |
+| Top commitment `t0` (seven polynomials) | `NTT(8192*T)` for the outer hash | Decode `T`, multiply by 8192, and transform |
+| Witness commitment `t` (six polynomials) | Every NTT residue for the linear and cubic equations | Decode the full residues |
+| First inner mask `w` (seven polynomials) | `HighBits(w)` for the inner hash | Combine the public opening with the hints |
 
-Our experimental choices are `2γ = (q − 1) / 508 = 132,112`, `δ = 192`, the
-128-hint cap, and scaling the C squared response bound by the fraction of
-transmitted coordinates. We check the actual convolution error on each
-attempt. The paper specifies neither these choices nor the wire format.
+The [reference C implementation] sets `K = 26` for the public-key relation
+in [LaV, Algorithm 4]. All three profiles use that shift. It plays no role
+in rounding `t0`.
+
+### Which 13 bits disappear?
+
+Work in the LANES ring modulo `X^128 + 1` and `q = 67,112,897`. Undo the
+NTT on each top row. For each ordinary coefficient `0 <= x < q`, apply
+`Power2Round` from [LNS21a, Fig. 5] with `D = 13` from [LaV §6.5].
+
+```text
+T     = floor((x + 4095) / 8192)
+t_low = x - 8192*T                 -4096 < t_low <= 4096
+```
+
+The discarded part is a **centered remainder**. At `x = 4096` the tie goes
+down to `T = 0`. At `x = 4097` the nearest multiple is 8192, so `T = 1`
+and `t_low = -4095`. Shifting right by 13 would give zero in both cases.
+Rounding NTT entries would also lose the coefficient bound used below.
+
+Since `q - 1 = 8192*8192 + 4032`, the largest quotient is 8192. There are
+8193 possible symbols. The last two take 14 bits and the rest take 13.
+The corresponding packed residues take 26 or 27 bits, so the nominal
+saving on these rows is `7 * 128 * 13 / 8 = 1456` bytes. The prover hashes
+`NTT(8192*T)` and keeps `t_low` privately until it can compute the hints.
+Rounding an existing packed proof would change the challenge input.
+
+### Why the verifier can still open the mask
+
+[LNS21a, Fig. 6] puts the identity block last. In C column order write
+`B0 = [I_7 | B']` and split the randomness into the first seven entries
+`r2` and the remaining 15 entries `r1`. Then `t0 = r2 + B'*r1`. All nine
+other rows start with seven zeros, so they never use `r2`.
+
+The prover samples a mask `y` for the last 15 entries and hashes the high
+parts of `w = B'*y`. After deriving the sparse **inner** challenge `c`, it
+sends only the last 15 responses `z1 = y + c*r1`. Substitution gives
+the verifier's public opening `a` in the ring.
+
+```text
+a = B'*z1 - c*(8192*T)
+  = B'*(y + c*r1) - c*(r2 + B'*r1 - t_low)
+  = (w - c*r2) + c*t_low
+  = l + e
+```
+
+There are two errors to account for. Use the cyclic bins of [LNS21a, Fig. 5]
+with width `2*gamma = (q - 1)/508 = 132112`. The high part names a bin
+and the low part is the signed distance from its center. Bin indices wrap
+from 507 to zero. Bin zero absorbs the one extra residue.
+
+1. **Omitting seven responses.** The prover requires `|c*r2| <= 192` and
+   `|LowBits(l)| < gamma - 192` coefficient by coefficient. Adding back
+   `c*r2` cannot leave the bin. Thus `HighBits(l) = HighBits(w)` by
+   Lemma B.2, an equality the prover also checks directly.
+2. **Rounding the commitment.** The error `e = c*t_low` is a negacyclic
+   convolution. Its worst-case coefficient bound `44 * 4096 = 180224`
+   exceeds `gamma = 66056`. The prover checks the actual centered product
+   and retries if any `|e| >= gamma`. Otherwise subtracting `e` from `a`
+   crosses at most one boundary. The hint `MakeHint(-e, a, 2*gamma)` marks
+   exactly those crossings. By Lemma B.1 the verifier recovers
+   `HighBits(a - e) = HighBits(l) = HighBits(w)`.
+
+For example, take one coefficient with `w = 65900`, `c*r2 = 100`, and
+`e = 300`. Then `l = 65800` is inside the allowed margin of 65864 in
+bin zero. The public value `a = 66100` has crossed into bin one. Its
+low part is `66100 - 132112 = -66012`. With the hint set, that negative
+sign tells the verifier to step back to bin zero. A positive low part
+would tell it to advance. With no hint it keeps the public bin.
+
+### What these checks establish
+
+This argument explains agreement on the hash inputs for accepted openings.
+The choices of 508 bins, the 192 margin, and a cap of 128 set hints among
+896 positions are experimental. Both parties also require
+`||z1||^2 < floor(403616040 * 15 / 22)`, scaling the C squared norm bound by
+the fraction of responses sent. An opening rejection restarts the proof
+with fresh commitment randomness and masks.
+
+LNS21a Appendix B.2 analyzes a fully split ring and uses `Rej1`. LaV uses
+32 quartic factors and one challenge response. This profile retains the C
+inner sampler. The opening identities alone establish neither binding nor
+zero knowledge for this combination.
 
 ## Transcript and encoding
 
@@ -122,7 +193,11 @@ proofs and 11,421–11,457 bytes for compact proofs.
 [reference C implementation]: https://gitlab.com/raykzhao/lav/-/tree/6d8a10c51cbedddbc315409a2308d48d874519cd
 [canonical C KAT commit]: https://github.com/tarcieri/lav/commit/64574f85c576679eb3216ca71079829b0ede2b11
 [LaV Eq. (12)]: https://opencryptology.org/2022/141/versions/20240114T061334Z.pdf#page=17
+[LaV, Algorithm 4]: https://opencryptology.org/2022/141/versions/20240114T061334Z.pdf#page=30
 [LaV §6.5]: https://opencryptology.org/2022/141/versions/20240114T061334Z.pdf#page=34
 [ENS20, Fig. 3 and §4.2]: https://eprint.iacr.org/2020/518.pdf#page=19
-[LNS21a, Figs. 5–6]: https://eprint.iacr.org/2020/1448.pdf#page=24
-[LNS21a, Appendix B.4]: https://eprint.iacr.org/2020/1448.pdf#page=30
+[LNS21a, Figs. 5–6]: https://opencryptology.org/2020/1448/versions/20240114T061314Z.pdf#page=24
+[LNS21a, Fig. 5]: https://opencryptology.org/2020/1448/versions/20240114T061314Z.pdf#page=24
+[LNS21a, Fig. 6]: https://opencryptology.org/2020/1448/versions/20240114T061314Z.pdf#page=26
+[LNS21a, Lemma B.6]: https://opencryptology.org/2020/1448/versions/20240114T061314Z.pdf#page=27
+[Appendix B.4]: https://opencryptology.org/2020/1448/versions/20240114T061314Z.pdf#page=30

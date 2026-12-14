@@ -2,7 +2,7 @@
 
 pub use crate::lanes::plus::rq::{
     Crt as LanesPlusRqCrt, Poly as LanesPlusRq, crt_mul_ntt as lanes_plus_rq_crt_mul_ntt,
-    crt_to_rounding as lanes_plus_crt_to_rounding, from_crt as lanes_plus_crt_to_rq,
+    crt_round as lanes_plus_crt_to_rounding, from_crt as lanes_plus_crt_to_rq,
     mul as lanes_plus_r_mul, rp_intt, rp_ntt, to_crt as lanes_plus_rq_to_crt,
 };
 pub use crate::lanes::rqhat::{

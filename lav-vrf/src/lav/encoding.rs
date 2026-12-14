@@ -1,4 +1,11 @@
-//! Canonical proof encodings. See PACKED.md and COMPACT.md for the wire layouts.
+//! Canonical, most-significant-bit-first encodings for both proof profiles.
+//!
+//! The packed proof omits the mask `w`, which follows from the public
+//! commitment equation. The compact proof also replaces the LANES challenges
+//! with a digest and uses a rounded commitment and hints. A single field
+//! order drives encoding and decoding. The field dimensions and coefficient
+//! bounds come from the profile, so even variable-length fields have a
+//! bounded decoding cost. See PACKED.md and COMPACT.md for the wire layouts.
 
 use super::{Proof, params::sealed::Sealed};
 #[cfg(feature = "hazmat")]
@@ -51,7 +58,7 @@ impl Proof<Lav128Packed> {
     /// Expand the proof using the public setup of the originating key.
     /// Verification with that key checks the result.
     pub fn unpack(&self, params: &PublicParams<Lav128>) -> Proof<Lav128> {
-        Proof(self.0.expand(&params.0.pp_prime), PhantomData)
+        Proof(self.0.expand(&params.0.lanes), PhantomData)
     }
 }
 
@@ -104,7 +111,13 @@ impl Packed<Lav128Packed> {
     fn expand(&self, params: &lanes::PublicParams) -> rounding::Proof {
         // Both constructors guarantee a complete, canonical encoding.
         let mut proof = decode(&self.bytes, Format::Packed).expect("validated packed proof");
-        restore_w(&mut proof, params);
+
+        // The reference verifier checks B0*z = w + c*t0. The setup and
+        // the transmitted fields therefore determine w in the NTT domain.
+        let inner = &mut proof.pi.lanes_proof;
+        let z = inner.z.each_ref().map(rqhat::short_ntt);
+        let c = rqhat::short_ntt(&inner.c);
+        inner.w = params.open_mask(&proof.t.t0, &z, &c);
         proof
     }
 }
@@ -125,11 +138,17 @@ impl Sealed for Lav128Compact {
     type Repr = Packed<Self>;
     const COMPACT: bool = true;
 
-    fn expand<'a>(proof: &'a Self::Repr, _: &lanes::PublicParams) -> impl Borrow<rounding::Proof> + 'a {
+    fn expand<'a>(
+        proof: &'a Self::Repr,
+        _: &lanes::PublicParams,
+    ) -> impl Borrow<rounding::Proof> + 'a {
         decode(&proof.bytes, Format::Compact).expect("validated compact proof")
     }
 }
 
+/// A coefficient's range determines its code. Small challenges use fixed
+/// widths, nearly uniform residues use truncated binary, and Gaussian
+/// responses use Rice codes to make small magnitudes cheap.
 #[derive(Clone, Copy)]
 enum Code {
     Challenge,
@@ -138,8 +157,35 @@ enum Code {
     Rice { low: u32, bound: u32 },
 }
 
+/// An alphabet of `n` symbols needs `k = floor(log2(n))` or `k+1` bits
+/// per symbol. Of the `2^k` prefixes, let `s` encode a complete symbol
+/// and split each other prefix in two. Solving `s + 2*(2^k - s) = n`
+/// gives `s = 2^(k+1) - n`.
+#[derive(Clone, Copy)]
+struct Truncated {
+    width: u32,
+    short: u32,
+}
+
+impl Truncated {
+    const fn new(symbols: u32) -> Self {
+        let width = symbols.ilog2();
+        let short = (1 << (width + 1)) - symbols;
+        Self { width, short }
+    }
+}
+
 const Q: u32 = lanes::QHAT as u32;
-const SHORT: u32 = (1 << 27) - Q;
+const RESIDUE: Truncated = Truncated::new(Q);
+
+// Q - 1 = 8192*STEP + 4032, so the last quotient is 8192. Including zero
+// gives 8193 symbols. The first 8191 take 13 bits, the last two take 14.
+#[cfg(feature = "hazmat")]
+const TOP: Truncated = Truncated::new(1 + crate::hazmat::round_quotient(Q as i64 - 1) as u32);
+
+// PACKED.md fixes the Rice widths. The outer bounds are the same ones the
+// verifier enforces. Inner signed 16-bit coefficients can reach -2^15,
+// so the decoder also checks the sign when narrowing back to i16.
 const Z: Code = Code::Rice {
     low: 17,
     bound: PHIETA_SIGMA_6 as u32,
@@ -153,79 +199,72 @@ const INNER_Z: Code = Code::Rice {
     bound: 1 << 15,
 };
 
-// Walk the same fields in both directions. Only four alpha polynomials are used by LaV.
+// This is the wire order for both directions. The two small adapters below
+// let the writer borrow the proof while the reader fills the same fields.
 macro_rules! fields {
-    ($p:ident, $field:ident, $format:ident) => {
-        $field!(Code::Challenge, $p.pi.c.poly);
-        $field!(Z, polys, $p.pi.z);
-        $field!(F, $p.pi.f.poly);
+    ($field:ident, $format:expr, $outer:ident, $t:ident, $inner:ident) => {
+        $field!(coefficients, $outer.c.poly, Code::Challenge);
+        $field!(polys, $outer.z, Z);
+        $field!(coefficients, $outer.f.poly, F);
+
+        // Only the compact profile rounds the top commitment. The other
+        // commitment rows always travel as full NTT residues.
         match $format {
-            Format::Packed => {
-                $field!(Code::Residue, polys, $p.t.t0);
-            }
+            Format::Packed => $field!(polys, $t.t0, Code::Residue),
             #[cfg(feature = "hazmat")]
-            Format::Compact => {
-                $field!(top, $p.t.t0);
-            }
+            Format::Compact => $field!(top, $t.t0),
         }
-        $field!(Code::Residue, polys, $p.t.t);
-        $field!(Code::Residue, polys, $p.pi.lanes_proof.tN);
+        $field!(polys, $t.t, Code::Residue);
+        $field!(polys, $inner.t_n, Code::Residue);
+
+        // The reference transcript carries both verifier moves. Compact
+        // derives them from the transcript and reconstructs v and v_prime.
         match $format {
             Format::Packed => {
-                $field!(Code::Residue, polys, $p.pi.lanes_proof.alpha[..4]);
-                $field!(Code::Residue, $p.pi.lanes_proof.gamma);
-                $field!(Code::Residue, $p.pi.lanes_proof.h.poly);
-                $field!(Code::Residue, $p.pi.lanes_proof.v.poly);
-                $field!(Code::Residue, $p.pi.lanes_proof.v_prime.poly);
-                $field!(Code::Ternary, $p.pi.lanes_proof.c.poly);
-                $field!(INNER_Z, polys, $p.pi.lanes_proof.z);
+                $field!(polys, $inner.alpha, Code::Residue);
+                $field!(coefficients, $inner.gamma, Code::Residue);
+                $field!(coefficients, $inner.h.poly, Code::Residue);
+                $field!(coefficients, $inner.v.poly, Code::Residue);
+                $field!(coefficients, $inner.v_prime.poly, Code::Residue);
+                $field!(coefficients, $inner.c.poly, Code::Ternary);
+                $field!(polys, $inner.z, INNER_Z);
             }
             #[cfg(feature = "hazmat")]
             Format::Compact => {
-                $field!(Code::Residue, $p.pi.lanes_proof.h.poly);
-                $field!(INNER_Z, polys, $p.pi.lanes_proof.z[7..]);
-                $field!(hints, $p.pi.lanes_proof.compact.hints);
+                $field!(coefficients, $inner.h.poly, Code::Residue);
+                $field!(polys, $inner.z[7..], INNER_Z);
+                $field!(hints, $inner.compact.hints);
             }
         }
     };
 }
 
 fn encode<P: WireProfile>(proof: &rounding::Proof) -> Packed<P> {
-    let format = P::FORMAT;
     let mut writer = Writer::default();
+    let outer = &proof.pi;
+    let t = &proof.t;
+    let inner = &outer.lanes_proof;
+
+    // The compact verifier needs the final seed to start reconstruction.
+    // Its header ends at a byte boundary before the variable-length body.
     #[cfg(feature = "hazmat")]
-    if matches!(format, Format::Compact) {
+    if matches!(P::FORMAT, Format::Compact) {
         writer.bytes.extend_from_slice(COMPACT_MAGIC);
-        writer
-            .bytes
-            .extend_from_slice(&proof.pi.lanes_proof.compact.seed);
+        writer.bytes.extend_from_slice(&inner.compact.seed);
         writer.pos = writer.bytes.len() * 8;
     }
+
     macro_rules! write {
-        (top, $polys:expr) => {
-            for mut p in $polys {
-                rqhat::intt(&mut p);
-                for x in p.poly {
-                    // Truncated binary for 8193 possible high parts (0..=8192).
-                    writer.truncated((x / STEP) as u32, 13, 8191);
-                }
-            }
-        };
-        (hints, $hints:expr) => {
-            writer.hints(&$hints)
-        };
-        ($code:expr, $coeffs:expr) => {
-            for &x in &$coeffs {
-                writer.coefficient($code, i64::from(x));
-            }
-        };
-        ($code:expr, polys, $polys:expr) => {
+        (polys, $polys:expr, $code:expr) => {
             for p in &$polys {
-                write!($code, p.poly);
+                writer.coefficients(&p.poly, $code);
             }
+        };
+        ($method:ident, $field:expr $(, $code:expr)?) => {
+            writer.$method(&$field $(, $code)?)
         };
     }
-    fields!(proof, write, format);
+    fields!(write, P::FORMAT, outer, t, inner);
     Packed {
         bytes: writer.bytes.into_boxed_slice(),
         profile: PhantomData,
@@ -243,67 +282,40 @@ fn decode(bytes: &[u8], format: Format) -> Option<rounding::Proof> {
             (body, Some(seed))
         }
     };
+
+    // Only the reference proof sends gamma. In compact proofs the first
+    // seven z polynomials stay zero so B0*z uses only transmitted responses.
     let mut reader = Reader { bytes, pos: 0 };
     let mut proof = rounding::Proof::default();
-    proof
-        .pi
+    let outer = &mut proof.pi;
+    let t = &mut proof.t;
+    let inner = &mut outer.lanes_proof;
+    outer
         .z
         .resize(<Lav128 as ParameterSet>::L::USIZE, Default::default());
     if matches!(format, Format::Packed) {
-        proof.pi.lanes_proof.gamma.resize(64, 0);
-    }
-    macro_rules! read {
-        (top, $polys:expr) => {
-            for p in &mut $polys {
-                for x in &mut p.poly {
-                    *x = i64::from(reader.truncated(13, 8191)?) * STEP;
-                }
-                rqhat::ntt(p);
-            }
-        };
-        (hints, $hints:expr) => {
-            $hints = reader.hints()?
-        };
-        ($code:expr, $coeffs:expr) => {
-            for x in &mut $coeffs {
-                *x = reader.coefficient($code)?.try_into().ok()?;
-            }
-        };
-        ($code:expr, polys, $polys:expr) => {
-            for p in &mut $polys {
-                read!($code, p.poly);
-            }
-        };
-    }
-    fields!(proof, read, format);
-    if !reader.finish() {
-        return None;
+        inner.gamma.resize(lanes::EQUATIONS, 0);
     }
     #[cfg(feature = "hazmat")]
     if let Some(seed) = seed {
-        proof.pi.lanes_proof.compact.seed = *seed;
+        inner.compact.seed = *seed;
     }
-    Some(proof)
-}
 
-fn restore_w(proof: &mut rounding::Proof, params: &lanes::PublicParams) {
-    fn ntt(p: &rqhat::Poly16) -> rqhat::Poly {
-        let mut out = rqhat::Poly {
-            poly: p.poly.map(|x| i64::from(x).rem_euclid(i64::from(Q))),
+    macro_rules! read {
+        (hints, $hints:expr) => {
+            $hints = reader.hints()?
         };
-        rqhat::ntt(&mut out);
-        out
+        (polys, $polys:expr, $code:expr) => {
+            for p in &mut $polys {
+                reader.coefficients(&mut p.poly, $code)?;
+            }
+        };
+        ($method:ident, $field:expr $(, $code:expr)?) => {
+            reader.$method(&mut $field $(, $code)?)?
+        };
     }
-
-    // The reference verifier checks B0*z = w + c*t0 in the NTT domain.
-    let inner = &mut proof.pi.lanes_proof;
-    let z = core::array::from_fn(|i| ntt(&inner.z[i]));
-    let c = ntt(&inner.c);
-    for (i, w) in inner.w.iter_mut().enumerate() {
-        let b0z = rqhat::inner_product_b0(&params.B0[i], &z, i);
-        let ct0 = rqhat::mul(&c, &proof.t.t0[i]);
-        *w = rqhat::sub(&b0z, &ct0);
-    }
+    fields!(read, format, outer, t, inner);
+    reader.finish().then_some(proof)
 }
 
 #[derive(Default)]
@@ -313,6 +325,27 @@ struct Writer {
 }
 
 impl Writer {
+    fn coefficients<T: Copy + Into<i64>>(&mut self, values: &[T], code: Code) {
+        for &x in values {
+            self.coefficient(code, x.into());
+        }
+    }
+
+    /// The prover already rounded t0 before hashing it. Invert the NTT
+    /// on a copy of `STEP*T`. Division here is exact and loses no more bits.
+    #[cfg(feature = "hazmat")]
+    fn top(&mut self, polys: &[rqhat::Poly]) {
+        for mut p in polys.iter().copied() {
+            rqhat::intt(&mut p);
+            for x in p.poly {
+                debug_assert_eq!(x % STEP, 0);
+                self.truncated((x / STEP) as u32, TOP);
+            }
+        }
+    }
+
+    /// Encode each set position by the number of zeros since the previous
+    /// one. Starting the next gap at i + 1 forces strictly increasing indices.
     #[cfg(feature = "hazmat")]
     fn hints(&mut self, hints: &Hints) {
         self.bits(hints.weight() as u32, 8);
@@ -333,7 +366,9 @@ impl Writer {
         }
     }
 
-    fn truncated(&mut self, x: u32, width: u32, short: u32) {
+    // The first long word starts at prefix s followed by a zero, i.e.
+    // at 2*s. Adding s to each remaining symbol x >= s achieves this.
+    fn truncated(&mut self, x: u32, Truncated { width, short }: Truncated) {
         if x < short {
             self.bits(x, width);
         } else {
@@ -341,6 +376,8 @@ impl Writer {
         }
     }
 
+    // Split x = quotient * 2^low + remainder. The remainder comes first,
+    // followed by one zero per unit of the quotient and a terminating one.
     fn rice(&mut self, x: u32, low: u32) {
         self.bits(x, low);
         for _ in 0..(x >> low) {
@@ -354,12 +391,13 @@ impl Writer {
         let mag = x.unsigned_abs() as u32;
         match code {
             Code::Challenge => {
+                // Magnitudes start at one, so all 16 fit in four bits.
                 debug_assert!((1..=16).contains(&mag));
                 self.bits((sign << 4) | (mag - 1), 5);
             }
             Code::Residue => {
                 debug_assert!((0..i64::from(Q)).contains(&x));
-                self.truncated(mag, 26, SHORT);
+                self.truncated(mag, RESIDUE);
             }
             Code::Ternary => {
                 debug_assert!((-1..=1).contains(&x));
@@ -380,6 +418,25 @@ struct Reader<'a> {
 }
 
 impl Reader<'_> {
+    fn coefficients<T: TryFrom<i64>>(&mut self, values: &mut [T], code: Code) -> Option<()> {
+        for x in values {
+            *x = self.coefficient(code)?.try_into().ok()?;
+        }
+        Some(())
+    }
+
+    // Restore the rounded commitment exactly as the outer transcript saw it.
+    #[cfg(feature = "hazmat")]
+    fn top(&mut self, polys: &mut [rqhat::Poly]) -> Option<()> {
+        for p in polys {
+            for x in &mut p.poly {
+                *x = i64::from(self.truncated(TOP)?) * STEP;
+            }
+            rqhat::ntt(p);
+        }
+        Some(())
+    }
+
     #[cfg(feature = "hazmat")]
     fn hints(&mut self) -> Option<Hints> {
         let count = self.bits(8)? as usize;
@@ -389,6 +446,8 @@ impl Reader<'_> {
         let mut hints = Hints::default();
         let mut next = 0;
         for _ in 0..count {
+            // The largest legal gap lands on the very last coefficient.
+            // Once that index is used, there is no room for another gap.
             let max_gap = (COEFFICIENTS - 1).checked_sub(next)?;
             let i = next + self.rice(3, max_gap as u32)? as usize;
             hints.set(i);
@@ -407,7 +466,8 @@ impl Reader<'_> {
         Some(value)
     }
 
-    fn truncated(&mut self, width: u32, short: u32) -> Option<u32> {
+    // Long prefixes require one more bit before undoing the offset s.
+    fn truncated(&mut self, Truncated { width, short }: Truncated) -> Option<u32> {
         let prefix = self.bits(width)?;
         if prefix < short {
             Some(prefix)
@@ -416,6 +476,8 @@ impl Reader<'_> {
         }
     }
 
+    // Each leading zero of the unary quotient adds 2^low to the value.
+    // Stop as soon as the bound is exceeded, even without a terminator.
     fn rice(&mut self, low: u32, bound: u32) -> Option<u32> {
         let mut x = self.bits(low)?;
         while x <= bound {
@@ -434,23 +496,21 @@ impl Reader<'_> {
                 let mag = i64::from((word & 15) + 1);
                 Some(if word & 16 == 0 { mag } else { -mag })
             }
-            Code::Residue => self.truncated(26, SHORT).map(i64::from),
+            Code::Residue => self.truncated(RESIDUE).map(i64::from),
             Code::Ternary => self.bits(2).filter(|&v| v < 3).map(|v| i64::from(v) - 1),
             Code::Rice { low, bound } => {
                 let sign = self.bits(1)?;
-                let mag = self.rice(low, bound)?;
+                let mag = i64::from(self.rice(low, bound)?);
+                // A separate sign bit would otherwise admit negative zero.
                 if sign == 1 && mag == 0 {
                     return None;
                 }
-                Some(if sign == 0 {
-                    i64::from(mag)
-                } else {
-                    -i64::from(mag)
-                })
+                Some(if sign == 0 { mag } else { -mag })
             }
         }
     }
 
+    // Only the unused low bits of the final byte may remain, all zero.
     fn finish(mut self) -> bool {
         let padding = ((8 - self.pos % 8) % 8) as u32;
         self.pos.div_ceil(8) == self.bytes.len() && self.bits(padding) == Some(0)
@@ -486,7 +546,11 @@ mod tests {
         let encoded = encode::<Lav128Compact>(&raw);
         let decoded = decode(&encoded.bytes, Format::Compact).unwrap();
         assert_eq!(decoded.t.t0[0].poly, raw.t.t0[0].poly);
+    }
 
+    #[cfg(feature = "hazmat")]
+    #[test]
+    fn hint_positions() {
         // Check both ends of the position space and the maximum accepted weight.
         for positions in [vec![], vec![0, 895], (768..896).collect()] {
             let mut hints = Hints::default();
@@ -506,21 +570,43 @@ mod tests {
         for bad in [&[129][..], &[1], &[1, 0, 0], &[]] {
             assert!(Reader { bytes: bad, pos: 0 }.hints().is_none());
         }
-        let mut overflow = Writer::default();
-        overflow.bits(1, 8);
-        overflow.bits(0, 3);
-        for _ in 0..112 {
-            overflow.bits(0, 1);
-        } // skip 896 zeroes
-        overflow.bits(1, 1);
-        assert!(
-            Reader {
-                bytes: &overflow.bytes,
-                pos: 0
-            }
-            .hints()
-            .is_none()
-        );
+
+        // A gap of 896 runs past the last position. A gap of 895 uses
+        // that position and leaves no room even for a second gap of zero.
+        for (count, gap) in [(1, 896), (2, 895)] {
+            let mut wire = Writer::default();
+            wire.bits(count, 8);
+            wire.rice(gap, 3);
+            wire.rice(0, 3);
+            let mut reader = Reader {
+                bytes: &wire.bytes,
+                pos: 0,
+            };
+            assert!(reader.hints().is_none());
+        }
+    }
+
+    #[test]
+    fn signed_response_range() {
+        // Only -32768 is representable at the absolute bound. The
+        // magnitude and sign checks must both pass before narrowing.
+        for (sign, mag, expected) in [
+            (1, 32_768, Some(i16::MIN)),
+            (0, 32_768, None),
+            (1, 32_769, None),
+            (1, 0, None),
+        ] {
+            let mut wire = Writer::default();
+            wire.bits(sign, 1);
+            wire.rice(mag, 7);
+            let mut reader = Reader {
+                bytes: &wire.bytes,
+                pos: 0,
+            };
+            let mut out = [0i16];
+            let value = reader.coefficients(&mut out, INNER_Z).map(|()| out[0]);
+            assert_eq!(value, expected);
+        }
     }
 
     #[test]
@@ -528,7 +614,12 @@ mod tests {
         for (code, values) in [
             (
                 Code::Residue,
-                &[0, i64::from(SHORT - 1), i64::from(SHORT), i64::from(Q - 1)][..],
+                &[
+                    0,
+                    i64::from(RESIDUE.short - 1),
+                    i64::from(RESIDUE.short),
+                    i64::from(Q - 1),
+                ][..],
             ),
             (Code::Challenge, &[-16, -1, 1, 16]),
             (Code::Ternary, &[-1, 0, 1]),

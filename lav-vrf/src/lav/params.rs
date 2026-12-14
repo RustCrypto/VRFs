@@ -1,11 +1,13 @@
+//! Setup and proof profiles for Algorithm 4 of Esgin et al., ePrint 2022/141.
+
 use super::sampler;
 use crate::{
     Generate, ProvingKey,
-    lanes::{self, plus::rq, rqhat},
+    lanes::{self, plus::rq},
     prg::Aes256Ctr,
     rounding,
 };
-use alloc::{boxed::Box, sync::Arc, vec};
+use alloc::{boxed::Box, sync::Arc};
 use core::borrow::Borrow;
 use crypto_common::{
     array::{Array, ArraySize},
@@ -70,7 +72,11 @@ impl ParameterSet for Lav128 {
     type L = U40;
     type N = U48;
     const K: u32 = 26;
-    const REJECTION_BOUND: u64 = 33_523_200;
+
+    // Algorithm 4, line 20 reserves w*gamma*q0 below half a bin.
+    // The challenge has w = 32 coefficients, each at most gamma = 16
+    // in magnitude, and rounding discards a residue modulo q0 = 61.
+    const REJECTION_BOUND: u64 = (1 << (Self::K - 1)) - 32 * 16 * lanes::plus::Q0;
 }
 
 /// The [`Lav128`] parameters with RustCrypto's experimental lossless proof encoding.
@@ -112,28 +118,28 @@ pub struct PublicParams<P: ParameterSet = Lav128>(pub(super) Arc<Expanded<P>>);
 
 pub(super) struct Expanded<P: ParameterSet> {
     seed: [u8; 32],
-    pub(super) pp_prime: lanes::PublicParams,
-    pub(super) a_crt: Array<Box<Array<rq::Crt, P::L>>, P::N>,
+    pub(super) lanes: lanes::PublicParams,
+    pub(super) a: Array<Box<Array<rq::Crt, P::L>>, P::N>,
 }
 
 impl<P: ParameterSet> PublicParams<P> {
     /// Reproduce the public setup from a uniformly sampled public seed.
     pub fn from_seed(seed: &[u8; 32]) -> Self {
         let mut ctx = Aes256Ctr::new(seed, 0);
-        let mut pp_prime = lanes::PublicParams {
-            B0: boxed_rows([rqhat::Poly::default(); 22]),
-            b: boxed_rows([rqhat::Poly::default(); 22]),
-        };
-        lanes::generate(&mut pp_prime, &mut ctx);
-        let a_crt = Array::from_fn(|_| {
+
+        // Expanding the inner matrices first fixes the AES stream position
+        // at which the reference starts drawing A. Sample A one row at a time
+        // so the entire n x l matrix never has to fit on the stack.
+        let lanes = lanes::PublicParams::generate(&mut ctx);
+        let a = Array::from_fn(|_| {
             let mut row = Array::default();
-            sampler::rq_crt_1d(&mut row, &mut ctx);
+            sampler::crt(&mut row, &mut ctx);
             Box::new(row)
         });
         Self(Arc::new(Expanded {
             seed: *seed,
-            pp_prime,
-            a_crt,
+            lanes,
+            a,
         }))
     }
 
@@ -164,12 +170,4 @@ impl<P: ParameterSet> Generate for PublicParams<P> {
     fn try_generate_from_rng<R: TryCryptoRng + ?Sized>(rng: &mut R) -> Result<Self, R::Error> {
         Ok(Self::from_seed(&<[u8; 32]>::try_generate_from_rng(rng)?))
     }
-}
-
-// Allocate the matrix by rows to avoid placing a full matrix on the stack.
-fn boxed_rows<T: Clone, const N: usize>(row: T) -> Box<[T; N]> {
-    vec![row; N]
-        .into_boxed_slice()
-        .try_into()
-        .unwrap_or_else(|_| unreachable!())
 }
