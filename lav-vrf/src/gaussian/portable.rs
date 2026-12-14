@@ -192,10 +192,8 @@ mod tests {
     //! The portable backend must match the AVX2 backend bit for bit.
 
     use super::*;
-    use crate::prg::{
-        Aes256Ctr,
-        gaussian::{self, PHIETA, PHIETA_M, S1, S2, avx2},
-    };
+    use crate::gaussian::{self, PHIETA, PHIETA_M, S1, S2, avx2};
+    use crate::prg::Aes256Ctr;
 
     fn has_avx2() -> bool {
         is_x86_feature_detected!("avx2")

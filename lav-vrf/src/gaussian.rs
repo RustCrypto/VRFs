@@ -14,7 +14,7 @@
 //!
 //! [reference sampler]: https://gitlab.com/raykzhao/lav/-/blob/6d8a10c51cbedddbc315409a2308d48d874519cd/prg/gaussian_avx.c
 
-use super::Aes256Ctr;
+use crate::prg::Aes256Ctr;
 
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 mod avx2;

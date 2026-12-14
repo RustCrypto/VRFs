@@ -17,7 +17,7 @@ pub(crate) use transcript::Profile;
 pub(crate) use transcript::absorb_hat;
 
 #[cfg(any(target_arch = "x86", target_arch = "x86_64", target_arch = "aarch64"))]
-use crate::prg::{Aes256Ctr, gaussian};
+use crate::{gaussian, prg::Aes256Ctr};
 use crate::{lanes, rounding};
 use alloc::vec::Vec;
 use core::slice;
