@@ -4,6 +4,17 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 0.1.3 (2026-12-14)
+### Changed
+- Refactor LaV, LANES+, and LANES around the proof equations. Separate the
+  rounding witness, public relation, prover responses, and Fiat-Shamir
+  transcript, and reuse the public hash prefix across proving attempts ([#44])
+- Document how compact proofs round the LANES commitment and use hints to
+  recover the high parts of the masks. Add tests for rounding boundaries
+  and hint recovery ([#44])
+
+[#44]: https://github.com/RustCrypto/VRFs/pull/44
+
 ## 0.1.2 (2026-12-10)
 ### Security
 - Warn against long-term use of all current profiles. One reported upper bound
