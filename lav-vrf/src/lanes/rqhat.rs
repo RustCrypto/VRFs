@@ -1,558 +1,206 @@
+//! The LANES ring `R_hat = (Z/qZ)[X]/(X^128 + 1)`, with `q = QHAT`.
+//!
+//! Since `q - 1 = 64 * 1_048_639` has exactly six factors of two, the field
+//! has primitive 64th roots but no primitive 128th or 256th roots. The
+//! [reference transform] therefore splits `X^128 + 1` as a polynomial in
+//! `X^4`. Multiplication in this basis needs 32 independent quartic products.
+//!
+//! [reference transform]: https://gitlab.com/raykzhao/lav/-/blob/6d8a10c51cbedddbc315409a2308d48d874519cd/lanes/lanes_rqhat.c
+
+use super::{con_add, ntt};
+use core::array;
 use module_lattice::{Field, define_field};
 
 define_field!(FqHat, u32, u64, u128, 67_112_897);
 
-/// Modulus of the LANES polynomial ring.
 pub(crate) const QHAT: u64 = FqHat::QL;
+pub(super) const SCALE: i64 = ntt::scale::<QHAT>() as i64;
 
-#[derive(Copy, Clone)]
+// The five-bit reversal of 16 is 1, so the reference twiddle at index
+// 16 (applied to 1) recovers zeta itself. Check its order at compile time.
+const TRANSFORM: ntt::Transform<QHAT, true> = ntt::Transform::new(13_882_436);
+
+/// Canonical coefficients in ascending degree order, or 32 Plantard-scaled
+/// quartics after the NTT. The constant term of quartic j is at index 4*j.
+#[derive(Copy, Clone, Eq, PartialEq)]
 #[repr(C)]
 pub struct Poly {
     pub poly: [i64; 128],
 }
-#[derive(Copy, Clone)]
-#[repr(C)]
-pub struct Poly16 {
-    pub poly: [i16; 128],
-}
+
 impl Default for Poly {
     fn default() -> Self {
         Self { poly: [0; 128] }
     }
 }
+
+/// Signed coefficients for short masks, challenges, and responses.
+#[derive(Copy, Clone, Eq, PartialEq)]
+pub struct Poly16 {
+    pub poly: [i16; 128],
+}
+
 impl Default for Poly16 {
     fn default() -> Self {
         Self { poly: [0; 128] }
     }
 }
-const SUBRING_SIZE: usize = 128 / 32;
+
+/// Lift a small signed integer in `[-q, q)` to its canonical residue.
 #[inline]
-fn plantard(
-    a: u64,
-    b: u64,
-    r: u64,
-    q: u64,
-) -> u64 {
-    let c: u64 = a.wrapping_mul(b).wrapping_mul(r);
-    return (c >> 32 as ::core::ffi::c_int).wrapping_add(1 as u64).wrapping_mul(q)
-        >> 32 as ::core::ffi::c_int;
+pub(super) fn canonical(x: i64) -> u64 {
+    con_add(x as u64, QHAT)
 }
+
+/// A Plantard product of `a` and `b` is `a*b/R mod q`, with `R = SCALE`.
+/// Thus two scaled inputs yield one scaled output.
 #[inline]
-fn plantard_const(
-    a: u64,
-    b: u64,
-    q: u64,
-) -> u64 {
-    return plantard(a, b, 1 as u64, q);
+pub(super) fn product(a: u64, b: u64) -> u64 {
+    ntt::mul::<QHAT>(a, b)
 }
+
+/// Multiplication by R cancels the division by R and only reduces x.
+/// Both this and conversion accept a full 32-bit draw since
+/// `2^32*q + 2^32*q < 2^64`, within the Plantard product bound.
 #[inline]
-pub(super) fn modqhat_plantard(a: u64, b: u64) -> u64 {
-    return plantard(a, b, 4458602998682878017 as u64, QHAT);
+pub(super) fn reduce_coeff(x: u64) -> u64 {
+    product(x, SCALE as u64)
 }
+
+/// Encode an ordinary residue in the scale used by the NTT.
 #[inline]
-fn modqhat_plantard_const(a: u64, b: u64) -> u64 {
-    return plantard_const(a, b, QHAT);
+pub(super) fn convert(x: u64) -> u64 {
+    ntt::convert::<QHAT>(x)
 }
-#[inline]
-pub(super) fn reduce_coeff(a: u64) -> u64 {
-    return modqhat_plantard_const(a, 274861388769 as u64);
-}
-#[inline]
-pub(super) fn modqhat_plantard_convert(a: u64) -> u64 {
-    return modqhat_plantard_const(a, 5855145954016288630 as u64);
-}
-const L_INV: u64 = 1_292_252_848_315_686_915;
-const ZETA_RQHAT: &[u64; 32] = &[
-    0 as ::core::ffi::c_int as u64,
-    15309534452918227473 as ::core::ffi::c_ulonglong,
-    1441476195723759768 as ::core::ffi::c_ulonglong,
-    15473133325820291195 as ::core::ffi::c_ulonglong,
-    6969354039420396171 as ::core::ffi::c_ulonglong,
-    8156019709824759973 as ::core::ffi::c_ulonglong,
-    6998183151042788213 as ::core::ffi::c_ulonglong,
-    4065494866158964331 as ::core::ffi::c_ulonglong,
-    8315332943953142396 as ::core::ffi::c_ulonglong,
-    3801024337331293016 as ::core::ffi::c_ulonglong,
-    12475140448717527248 as ::core::ffi::c_ulonglong,
-    2641183489302420022 as ::core::ffi::c_ulonglong,
-    1871746687454754416 as ::core::ffi::c_ulonglong,
-    4953568989795301330 as ::core::ffi::c_ulonglong,
-    1823101169147695433 as ::core::ffi::c_ulonglong,
-    8159293308964994983 as ::core::ffi::c_ulonglong,
-    3815745638452354887 as ::core::ffi::c_ulonglong,
-    15496350592468193045 as ::core::ffi::c_ulonglong,
-    7040801783678316293 as ::core::ffi::c_ulonglong,
-    11541889832361780809 as ::core::ffi::c_ulonglong,
-    6720234794016844547 as ::core::ffi::c_ulonglong,
-    7488226374682364421 as ::core::ffi::c_ulonglong,
-    4457846305279597834 as ::core::ffi::c_ulonglong,
-    15096133444985166152 as ::core::ffi::c_ulonglong,
-    9330993326473681556 as ::core::ffi::c_ulonglong,
-    12272275702400135836 as ::core::ffi::c_ulonglong,
-    595693894531704885 as ::core::ffi::c_ulonglong,
-    2514763192429374614 as ::core::ffi::c_ulonglong,
-    6299926103598993263 as ::core::ffi::c_ulonglong,
-    5686780160048809646 as ::core::ffi::c_ulonglong,
-    4859135961901600127 as ::core::ffi::c_ulonglong,
-    241382721893879515 as ::core::ffi::c_ulonglong,
-];
-const ZETA_RQHAT_INV: &[u64; 32] = &[
-    0 as ::core::ffi::c_int as u64,
-    16078040574103522320 as ::core::ffi::c_ulonglong,
-    2973610747889260422 as ::core::ffi::c_ulonglong,
-    17005267877985791849 as ::core::ffi::c_ulonglong,
-    14381249207550587286 as ::core::ffi::c_ulonglong,
-    11448560922666763404 as ::core::ffi::c_ulonglong,
-    10290724363884791644 as ::core::ffi::c_ulonglong,
-    11477390034289155446 as ::core::ffi::c_ulonglong,
-    10287450764744556634 as ::core::ffi::c_ulonglong,
-    16623642904561856184 as ::core::ffi::c_ulonglong,
-    13493175083914250287 as ::core::ffi::c_ulonglong,
-    16574997386254797201 as ::core::ffi::c_ulonglong,
-    15805560584407131595 as ::core::ffi::c_ulonglong,
-    5971603624992024369 as ::core::ffi::c_ulonglong,
-    14645719736378258601 as ::core::ffi::c_ulonglong,
-    10131411129756409221 as ::core::ffi::c_ulonglong,
-    18205361351815672102 as ::core::ffi::c_ulonglong,
-    13587608111807951490 as ::core::ffi::c_ulonglong,
-    12759963913660741971 as ::core::ffi::c_ulonglong,
-    12146817970110558354 as ::core::ffi::c_ulonglong,
-    15931980881280177003 as ::core::ffi::c_ulonglong,
-    17851050179177846732 as ::core::ffi::c_ulonglong,
-    6174468371309415781 as ::core::ffi::c_ulonglong,
-    9115750747235870061 as ::core::ffi::c_ulonglong,
-    3350610628724385465 as ::core::ffi::c_ulonglong,
-    13988897768429953783 as ::core::ffi::c_ulonglong,
-    10958517699027187196 as ::core::ffi::c_ulonglong,
-    11726509279692707070 as ::core::ffi::c_ulonglong,
-    6904854241347770808 as ::core::ffi::c_ulonglong,
-    11405942290031235324 as ::core::ffi::c_ulonglong,
-    2950393481241358572 as ::core::ffi::c_ulonglong,
-    14630998435257196730 as ::core::ffi::c_ulonglong,
-];
+
+/// Compute the 32 quartic remainders in the reference order.
 pub fn ntt(a: &mut Poly) {
-    super::ntt::forward(
-        &mut a.poly,
-        ZETA_RQHAT,
-        QHAT,
-        modqhat_plantard_const,
-        modqhat_plantard_convert,
-    );
+    TRANSFORM.forward(&mut a.poly);
 }
 
+/// Recombine the remainders and remove their Plantard scale.
 pub fn intt(a: &mut Poly) {
-    super::ntt::inverse(
-        &mut a.poly,
-        ZETA_RQHAT_INV,
-        QHAT,
-        modqhat_plantard_const,
-        L_INV,
-    );
+    TRANSFORM.inverse(&mut a.poly);
 }
 
-/// Multiply one NTT block modulo X^4 - zeta or X^4 + zeta.
+/// Every i16 lies in `(-q, q)`, so one conditional addition per coefficient
+/// suffices to lift a short polynomial before applying the NTT.
+pub(crate) fn short_ntt(a: &Poly16) -> Poly {
+    let mut out = Poly {
+        poly: a.poly.map(|x| canonical(i64::from(x)) as i64),
+    };
+    ntt(&mut out);
+    out
+}
+
+/// Multiply in one factor with `X^4 = w` or `X^4 = -w`.
 #[inline]
-fn mul_4(a: &[i64; 4], b: &[i64; 4], zeta: u64, subtract: bool) -> [i64; 4] {
-    let mut product = [0u64; 7];
+fn quartic(a: &[i64], b: &[i64], w: u64, negative: bool) -> [i64; 4] {
+    // A product of cubics has degree at most six. Accumulate the ordinary
+    // convolution first, keeping the same scale on every term.
+    let mut c = [0u64; 7];
     for (i, &x) in a.iter().enumerate() {
         for (j, &y) in b.iter().enumerate() {
-            product[i + j] += modqhat_plantard(x as u64, y as u64);
+            c[i + j] += product(x as u64, y as u64);
         }
     }
 
-    // Each high coefficient is at most 3q. For a twiddle w < q, the
-    // Plantard bound holds since 3q² + 2^32*q < 2^64. Folding first
-    // leaves four sums of at most 4q, within the range of reduce_coeff.
-    let (low, high) = product.split_at_mut(4);
-    for (lo, hi) in low.iter_mut().zip(high) {
-        let folded = modqhat_plantard_const(*hi, zeta);
-        *lo += if subtract { QHAT - folded } else { folded };
+    // Replace X^(4+i) by (+/-w)*X^i. Each high coefficient is below 3q,
+    // so 3q^2 + 2^32*q < 2^64 justifies one Plantard product per fold.
+    // Adding q on the negative side leaves sums in [0, 4q), below 2^32.
+    for i in 0..3 {
+        let folded = ntt::mul_const::<QHAT>(c[4 + i], w);
+        c[i] += if negative { QHAT - folded } else { folded };
     }
-    core::array::from_fn(|i| reduce_coeff(product[i]) as i64)
+    array::from_fn(|i| reduce_coeff(c[i]) as i64)
 }
 
+/// Multiply two polynomials in the quartic NTT basis.
 pub fn mul(a: &Poly, b: &Poly) -> Poly {
+    // The last stage produces 16 adjacent pairs of factors with opposite
+    // roots. Reuse its twiddles, including the Plantard scale.
     let mut out = Poly::default();
-    for (i, dst) in out.poly.chunks_exact_mut(SUBRING_SIZE).enumerate() {
-        let offset = SUBRING_SIZE * i;
-        let a = a.poly[offset..].first_chunk().unwrap();
-        let b = b.poly[offset..].first_chunk().unwrap();
-        let zeta = ZETA_RQHAT[16 + i / 2];
-        dst.copy_from_slice(&mul_4(a, b, zeta, i % 2 != 0));
+    let pairs = a.poly.chunks_exact(4).zip(b.poly.chunks_exact(4));
+    for (i, (dst, (x, y))) in out.poly.chunks_exact_mut(4).zip(pairs).enumerate() {
+        let w = TRANSFORM.forward_roots[16 + i / 2];
+        dst.copy_from_slice(&quartic(x, y, w, i % 2 != 0));
     }
     out
 }
 
-pub fn add_assign_nomodqhat(a: &mut Poly, b: &Poly) {
-    for (x, y) in a.poly.iter_mut().zip(&b.poly) {
-        *x += *y;
+/// Reduce the nonnegative coefficient sums left by deferred reductions.
+pub(super) fn reduce(a: &mut Poly) {
+    for x in &mut a.poly {
+        *x = reduce_coeff(*x as u64) as i64;
     }
 }
 
-pub fn sub_nomodqhat(a: &Poly, b: &Poly) -> Poly {
+/// The sum of canonical inputs is below 2q, so subtract q and correct once.
+pub(super) fn add(a: &Poly, b: &Poly) -> Poly {
     Poly {
-        poly: core::array::from_fn(|i| {
-            ((a.poly[i] - b.poly[i]) as u64).wrapping_add(QHAT) as i64
-        }),
+        poly: array::from_fn(|i| canonical(a.poly[i] + b.poly[i] - QHAT as i64) as i64),
     }
 }
 
-fn inner_product_nomodqhat(a: &[Poly], b: &[Poly]) -> Poly {
-    assert_eq!(a.len(), b.len());
-    let mut sum = Poly::default();
-    for (a, b) in a.iter().zip(b) {
-        add_assign_nomodqhat(&mut sum, &mul(a, b));
-    }
-    sum
-}
-
-pub fn reduce(a: &mut Poly) {
-    for coeff in &mut a.poly {
-        *coeff = reduce_coeff(*coeff as u64) as i64;
+/// A difference of canonical inputs already lies in `(-q, q)`.
+pub(super) fn sub(a: &Poly, b: &Poly) -> Poly {
+    Poly {
+        poly: array::from_fn(|i| canonical(a.poly[i] - b.poly[i]) as i64),
     }
 }
 
-pub fn add(a: &Poly, b: &Poly) -> Poly {
-    let mut sum = *a;
-    add_assign_nomodqhat(&mut sum, b);
-    reduce(&mut sum);
-    sum
-}
-
-pub fn sub(a: &Poly, b: &Poly) -> Poly {
-    let mut difference = sub_nomodqhat(a, b);
-    reduce(&mut difference);
-    difference
-}
-
-pub fn inner_product_nomodqhat_b0(
-    row: &[Poly; 22],
-    x: &[Poly; 22],
-    index: usize,
-) -> Poly {
-    let mut sum = inner_product_nomodqhat(&row[7..], &x[7..]);
-    add_assign_nomodqhat(&mut sum, &x[index]);
-    sum
-}
-
-pub fn inner_product_b0(
-    row: &[Poly; 22],
-    x: &[Poly; 22],
-    index: usize,
-) -> Poly {
-    let mut sum = inner_product_nomodqhat_b0(row, x, index);
-    reduce(&mut sum);
-    sum
-}
-
-pub fn inner_product_nomodqhat_b(
-    row: &[Poly; 22],
-    x: &[Poly; 22],
-    index: usize,
-) -> Poly {
-    let mut sum = inner_product_nomodqhat(&row[16..], &x[16..]);
-    add_assign_nomodqhat(&mut sum, &x[7 + index]);
-    sum
-}
-
-pub fn inner_product_b(
-    row: &[Poly; 22],
-    x: &[Poly; 22],
-    index: usize,
-) -> Poly {
-    let mut sum = inner_product_nomodqhat_b(row, x, index);
-    reduce(&mut sum);
-    sum
-}
-#[cfg(any(target_arch = "x86", target_arch = "x86_64", target_arch = "aarch64"))]
-pub fn r_pspm(
-    u: &mut Poly16,
-    c: &Poly16,
-    a: &Poly16,
-) {
-    let mut w: [i16; 256] = [
-        0 as ::core::ffi::c_int as i16,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-    ];
-    for i in 0usize..128 {
-        if c.poly[i as usize] as ::core::ffi::c_int == 1 as ::core::ffi::c_int {
-            for j in 0usize..128 {
-                w[i.wrapping_add(j) as usize] = (w[i.wrapping_add(j) as usize]
-                    as ::core::ffi::c_int + a.poly[j as usize] as ::core::ffi::c_int)
-                    as i16;
-            }
+/// Compute one structured matrix row times x. The leading columns contain
+/// a single 1 at `index`. Only the dense suffix starting at `start` needs
+/// ring multiplication.
+fn row_product(row: &[Poly; 22], x: &[Poly; 22], index: usize, start: usize) -> Poly {
+    // The longest suffix has 15 entries. Including the identity term gives
+    // sums below 16q, so we can defer all reductions until the end.
+    let mut sum = x[index];
+    for (a, b) in row[start..].iter().zip(&x[start..]) {
+        let term = mul(a, b);
+        for (s, t) in sum.poly.iter_mut().zip(&term.poly) {
+            *s += t;
         }
-        if c.poly[i as usize] as ::core::ffi::c_int == -(1 as ::core::ffi::c_int) {
-            for j in 0usize..128 {
-                w[i.wrapping_add(j) as usize] = (w[i.wrapping_add(j) as usize]
-                    as ::core::ffi::c_int - a.poly[j as usize] as ::core::ffi::c_int)
-                    as i16;
+    }
+    reduce(&mut sum);
+    sum
+}
+
+/// Row i of `B0 = [I_7 | B0']` contributes x_i directly.
+pub(super) fn inner_product_b0(row: &[Poly; 22], x: &[Poly; 22], i: usize) -> Poly {
+    row_product(row, x, i, 7)
+}
+
+/// Row i of `B = [0_(9x7) | I_9 | B']` contributes x_(7+i) directly.
+pub(super) fn inner_product_b(row: &[Poly; 22], x: &[Poly; 22], i: usize) -> Poly {
+    row_product(row, x, 7 + i, 16)
+}
+
+/// Multiply a short mask by the public ternary challenge in coefficient order.
+#[cfg(any(target_arch = "x86", target_arch = "x86_64", target_arch = "aarch64"))]
+pub(super) fn short_mul(challenge: &Poly16, mask: &Poly16) -> Poly16 {
+    // Each of the 44 nonzero challenge coefficients contributes a signed
+    // shift of the entire mask. Only the challenge selects these shifts.
+    let mut c = [0i16; 256];
+    for (i, &sign) in challenge.poly.iter().enumerate() {
+        if sign != 0 {
+            for (dst, &x) in c[i..].iter_mut().zip(&mask.poly) {
+                *dst = dst.wrapping_add(x.wrapping_mul(sign));
             }
         }
     }
-    for i in 0usize..128 {
-        u.poly[i as usize] = (w[i as usize] as ::core::ffi::c_int
-            - w[i.wrapping_add(128 as usize) as usize] as ::core::ffi::c_int)
-            as i16;
+
+    // The relation X^128 = -1 folds the upper half back with opposite
+    // sign. Wrapping operations retain the reference's low 16 bits.
+    Poly16 {
+        poly: array::from_fn(|i| c[i].wrapping_sub(c[128 + i])),
     }
 }
+
+/// Finish the response `z = y + c*r` in the same signed 16-bit representation.
 #[cfg(any(target_arch = "x86", target_arch = "x86_64", target_arch = "aarch64"))]
-pub fn r_add_assign(a: &mut Poly16, b: &Poly16) {
-    for (x, y) in a.poly.iter_mut().zip(&b.poly) {
-        *x = x.wrapping_add(*y);
+pub(super) fn short_add(a: &Poly16, b: &Poly16) -> Poly16 {
+    Poly16 {
+        poly: array::from_fn(|i| a.poly[i].wrapping_add(b.poly[i])),
     }
 }

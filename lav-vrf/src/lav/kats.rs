@@ -2,6 +2,8 @@
 
 use super::*;
 use crate::rand_core::{TryCryptoRng, TryRng, UnwrapErr, utils::next_word_via_fill};
+use crate::{InvalidEncoding, rounding};
+use crypto_common::typenum::Unsigned;
 use std::{collections::BTreeMap, fmt::Debug, io::Read, str::FromStr, sync::Arc};
 
 const GAMMA_LEN: usize = 2 * 32;
@@ -137,10 +139,9 @@ impl Kat {
         polys!("sigma.pi.z", pi.z);
         self.coefficients("sigma.pi.f", &mut pi.f.poly);
         let p = &mut pi.lanes_proof;
-        polys!("sigma.pi.lanes_proof.tN", p.tN);
+        polys!("sigma.pi.lanes_proof.tN", p.t_n);
         polys!("sigma.pi.lanes_proof.w", p.w);
-        // LaV uses four of the six alpha slots in the LANES proof.
-        polys!("sigma.pi.lanes_proof.alpha", p.alpha[..4]);
+        polys!("sigma.pi.lanes_proof.alpha", p.alpha);
         self.coefficients("sigma.pi.lanes_proof.gamma", &mut p.gamma);
         self.coefficients("sigma.pi.lanes_proof.h", &mut p.h.poly);
         self.coefficients("sigma.pi.lanes_proof.v", &mut p.v.poly);
@@ -535,13 +536,13 @@ fn compact_proofs() {
         assert_eq!(vk.verify(&msg, &value, &proof), Ok(()));
 
         // These edits preserve the wire grammar and exercise the verifier.
-        let expanded = Lav128Compact::expand(&proof.0, &params.0.pp_prime);
+        let expanded = Lav128Compact::expand(&proof.0, &params.0.lanes);
         for edit in 0..6 {
             let mut raw = expanded.borrow().clone();
             let inner = &mut raw.pi.lanes_proof;
             match edit {
-                0 => inner.tN[0].poly[0] ^= 1,
-                1 => inner.tN[2].poly[0] ^= 1,
+                0 => inner.t_n[0].poly[0] ^= 1,
+                1 => inner.t_n[2].poly[0] ^= 1,
                 2 => inner.h.poly[1] ^= 1,
                 3 => inner.z[7].poly[0] ^= 1,
                 4 => inner.z[21].poly[127] = i16::MAX,
@@ -620,5 +621,32 @@ fn measure_compact_proofs() {
         assert_eq!(packed.verifying_key().verify(&msg, &v, &p), Ok(()));
         assert_eq!(compact.verifying_key().verify(&msg, &w, &q), Ok(()));
         println!("{i} {} {}", p.as_bytes().len(), q.as_ref().len());
+    }
+}
+
+#[test]
+fn high_bits_round_ties_down() {
+    let bin = 1 << Lav128::K;
+    let half = bin / 2;
+    for i in [0, 1, 2, 1024] {
+        let tie = i * bin + half;
+        assert_eq!(power2round::<Lav128>(tie), (i, half));
+        assert_eq!(power2round::<Lav128>(tie + 1), (i + 1, 1 - half));
+    }
+}
+
+#[test]
+#[cfg(any(target_arch = "x86", target_arch = "x86_64", target_arch = "aarch64"))]
+fn rejection_margin_includes_both_endpoints() {
+    let mut w = Array::<rq::Poly, <Lav128 as ParameterSet>::N>::default();
+    let bin = 1i64 << Lav128::K;
+    let bound = Lav128::REJECTION_BOUND as i64;
+    assert_eq!(bound, bin / 2 - 32 * 16 * 61);
+
+    for sign in [-1, 1] {
+        w[47].poly[31] = bin + sign * bound;
+        assert!(accepted::<Lav128>(&w));
+        w[47].poly[31] += sign;
+        assert!(!accepted::<Lav128>(&w));
     }
 }

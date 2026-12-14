@@ -1,6 +1,21 @@
-//! LANES commitments and proofs.
+//! LANES commitment and proof of the exact part of the rounding relation.
+//!
+//! [LaV, Section 2.4, Eq. (11)] imposes both linear and polynomial constraints
+//! on a witness. Algorithm 2, line 22 specializes the linear relation to
+//! `L*s = (f, 0)`. The witness `s = (u, m, d)` has six blocks of 32 scalars.
+//! They hold the outer mask u, the centered rounding error m, and four
+//! blocks of digits d. All six enter the linear relation, but only the
+//! digits must satisfy the ternary [membership test](membership).
+//!
+//! The [C variant] of [ENS20, Figs. 3 and 4] uses one response vector. The
+//! reference profile carries the prover's choices of both challenges. The
+//! experimental compact profile derives them from the transcript instead.
+//!
+//! [LaV, Section 2.4, Eq. (11)]: https://opencryptology.org/2022/141/versions/20240114T061334Z.pdf#page=16
+//! [C variant]: https://gitlab.com/raykzhao/lav/-/blob/6d8a10c51cbedddbc315409a2308d48d874519cd/lanes/lanes.c
+//! [ENS20, Figs. 3 and 4]: https://eprint.iacr.org/2020/518.pdf#page=19
 
-pub(crate) mod mp;
+mod membership;
 mod ntt;
 pub(crate) mod plus;
 pub(crate) mod rqhat;
@@ -11,622 +26,480 @@ mod tests;
 use crate::prg::Aes256Ctr;
 #[cfg(any(target_arch = "x86", target_arch = "x86_64", target_arch = "aarch64"))]
 use crate::prg::gaussian;
-use alloc::{boxed::Box, vec::Vec};
+use alloc::{boxed::Box, vec, vec::Vec};
+use core::array;
+use rqhat::{Poly, Poly16, canonical, convert, product, reduce_coeff, short_ntt};
 
 pub(crate) use rqhat::QHAT;
 
-#[expect(non_snake_case, reason = "B0 names the LANES commitment matrix")]
+/// The commitment key. The first six rows of `b` hide the witness.
+/// Rows 6, 7, and 8 mask the linear and cubic proof equations.
 pub struct PublicParams {
-    pub B0: Box<[[rqhat::Poly; 22]; 7]>,
-    pub b: Box<[[rqhat::Poly; 22]; 9]>,
+    pub b0: Box<[[Poly; 22]; 7]>,
+    pub b: Box<[[Poly; 22]; 9]>,
 }
+
+/// Commitment to the randomness `t0 = B0*r` and witness `t = B*r + s`.
+/// Compact replaces `t0` with its rounded value before hashing either row set.
 #[derive(Copy, Clone, Default)]
-#[repr(C)]
 pub struct PublicCommitment {
-    pub t0: [rqhat::Poly; 7],
-    pub t: [rqhat::Poly; 6],
+    pub t0: [Poly; 7],
+    pub t: [Poly; 6],
 }
+
+/// Retain the short randomness for the response and its transform for the
+/// three remaining commitment rows.
 #[cfg(any(target_arch = "x86", target_arch = "x86_64", target_arch = "aarch64"))]
-#[derive(Copy, Clone)]
-#[repr(C)]
 pub struct SecretCommitment {
-    pub r: [rqhat::Poly16; 22],
+    r: [Poly16; 22],
+    r_ntt: [Poly; 22],
+    #[cfg(feature = "hazmat")]
+    low: Option<[Poly; 7]>,
 }
-#[derive(Copy, Clone)]
-#[expect(non_snake_case, reason = "A names the matrix in the LANES linear relation")]
-pub struct Ulp<'a> {
-    pub A: &'a [[i64; 192]],
-    pub u: &'a [i64],
+
+/// Algorithm 2, line 22 of ePrint 2022/141 gives the inner equations
+/// `u + c*m = f` and `m - G*d = 0` for the witness (u, m, d).
+/// Only c and f vary between proofs. Keep the two block rows implicit.
+pub(crate) struct Relation<'a> {
+    pub c: &'a plus::rq::Poly,
+    pub f: &'a plus::rq::Poly,
 }
+
+/// One challenge scalar for each coefficient of the two equations.
+pub(crate) const EQUATIONS: usize = 2 * 32;
+
+/// The three auxiliary commitments `t_n` and the two rounds of the proof.
+/// The four `alpha` weights combine the cubics and `gamma` combines the rows
+/// of the linear relation. The sparse challenge `c` determines the response `z`.
 #[derive(Clone, Default)]
-#[expect(non_snake_case, reason = "tN names the proof component in the reference vectors")]
 pub struct Proof {
     #[cfg(feature = "hazmat")]
     pub(crate) compact: crate::hazmat::Opening,
-    pub tN: [rqhat::Poly; 3],
-    pub w: [rqhat::Poly; 7],
-    pub alpha: [rqhat::Poly; 6],
+    pub t_n: [Poly; 3],
+    pub w: [Poly; 7],
+    pub alpha: [Poly; 4],
     pub gamma: Vec<i64>,
-    pub h: rqhat::Poly,
-    pub v: rqhat::Poly,
-    pub v_prime: rqhat::Poly,
-    pub c: rqhat::Poly16,
-    pub z: [rqhat::Poly16; 22],
+    pub h: Poly,
+    pub v: Poly,
+    pub v_prime: Poly,
+    pub c: Poly16,
+    pub z: [Poly16; 22],
 }
 
+/// Source of the challenges at each round. Compact carries the previous digest.
 pub(crate) enum InnerTranscript {
     Reference,
     #[cfg(feature = "hazmat")]
     Compact([u8; 32]),
 }
-/// Add `q` if the two's-complement representative is negative.
+
+/// Add `q` when the two's-complement representative is negative.
+/// One correction suffices for inputs in `[-q, q)`.
 #[inline]
 fn con_add(x: u64, q: u64) -> u64 {
     x.wrapping_add((x >> 63).wrapping_neg() & q)
 }
-const PLANTARD_FACTOR: i64 = 21_302_177;
 
-pub fn generate(out: &mut PublicParams, ctx: &mut Aes256Ctr) {
-    for (i, row) in out.B0.iter_mut().enumerate() {
-        row[..7].fill(rqhat::Poly::default());
-        for coeff in row[i].poly.iter_mut().step_by(4) {
-            *coeff = PLANTARD_FACTOR;
+// Allocate a row at a time so the complete matrix never lives on the stack.
+fn boxed_rows<T: Clone, const N: usize>(row: T) -> Box<[T; N]> {
+    vec![row; N]
+        .into_boxed_slice()
+        .try_into()
+        .unwrap_or_else(|_| unreachable!())
+}
+
+impl PublicParams {
+    /// Expand the two structured matrices in transcript order (ENS20, Appendix C).
+    pub fn generate(ctx: &mut Aes256Ctr) -> Self {
+        // Each of the 32 quartic NTT factors represents the identity by
+        // (1, 0, 0, 0), with 1 encoded in Plantard form.
+        let mut one = Poly::default();
+        for slot in one.poly.iter_mut().step_by(4) {
+            *slot = rqhat::SCALE;
         }
-        sampler::rqhat_1d(&mut row[7..], ctx);
+
+        // B0 = [I_7 | U] and b = [0 | I_9 | V]. Store the identity and
+        // zero blocks too, since the outer transcript includes every entry.
+        let mut b0 = boxed_rows([Poly::default(); 22]);
+        let mut b = boxed_rows([Poly::default(); 22]);
+        for (i, row) in b0.iter_mut().enumerate() {
+            row[i] = one;
+            sampler::polys(&mut row[7..], ctx);
+        }
+        for (i, row) in b.iter_mut().enumerate() {
+            row[7 + i] = one;
+            sampler::polys(&mut row[16..], ctx);
+        }
+        Self { b0, b }
     }
-    for (i, row) in out.b.iter_mut().enumerate() {
-        row[..16].fill(rqhat::Poly::default());
-        for coeff in row[7 + i].poly.iter_mut().step_by(4) {
-            *coeff = PLANTARD_FACTOR;
-        }
-        sampler::rqhat_1d(&mut row[16..], ctx);
+
+    fn row(&self, i: usize, x: &[Poly; 22]) -> Poly {
+        rqhat::inner_product_b(&self.b[i], x, i)
+    }
+
+    #[cfg(any(target_arch = "x86", target_arch = "x86_64", target_arch = "aarch64"))]
+    fn apply_b0(&self, x: &[Poly; 22]) -> [Poly; 7] {
+        array::from_fn(|i| rqhat::inner_product_b0(&self.b0[i], x, i))
+    }
+
+    /// Apply the six witness rows of `b`, denoted by `B` below.
+    fn apply_b(&self, x: &[Poly; 22]) -> [Poly; 6] {
+        array::from_fn(|i| self.row(i, x))
+    }
+
+    /// Open the first mask. From `z = y + c*r` and `t0 = B0*r`, the verifier
+    /// gets `B0*y = B0*z - c*t0`. Compact uses rounded `t0` and corrects the
+    /// resulting high parts with hints.
+    pub(crate) fn open_mask(&self, t0: &[Poly; 7], z: &[Poly; 22], c: &Poly) -> [Poly; 7] {
+        array::from_fn(|i| {
+            let bz = rqhat::inner_product_b0(&self.b0[i], z, i);
+            rqhat::sub(&bz, &rqhat::mul(c, &t0[i]))
+        })
     }
 }
-/// Requires AVX2 and FMA.
+
+/// Commit before LANES+ chooses its outer challenge. Each block of the
+/// witness is already in slot order, so only the randomness needs a transform.
 #[cfg(any(target_arch = "x86", target_arch = "x86_64", target_arch = "aarch64"))]
 #[cfg_attr(
     any(target_arch = "x86", target_arch = "x86_64"),
     target_feature(enable = "avx2,fma")
 )]
-pub fn commit(
-    pub_0: &mut PublicCommitment,
-    sec: &mut SecretCommitment,
+pub(crate) fn commit(
     pp: &PublicParams,
-    m: &[i64; 192],
+    witness: &[i64; 192],
     ctx: &mut Aes256Ctr,
-) {
-    let mut r_ntt: [rqhat::Poly; 22] = [rqhat::Poly { poly: [0; 128] }; 22];
-    for i in 0usize..22 {
-        gaussian::sample_s1(&mut sec.r[i].poly, ctx);
-        for j in 0usize..128 {
-            r_ntt[i as usize].poly[j as usize] = con_add(
-                sec.r[i as usize].poly[j as usize] as u64,
-                QHAT,
-            ) as i64;
-        }
-        rqhat::ntt(&mut r_ntt[i]);
+    #[cfg(feature = "hazmat")] compact: bool,
+) -> (PublicCommitment, SecretCommitment) {
+    // Share one Gaussian vector r between the top and witness rows. Its
+    // short coefficients and its NTT form describe the same opening.
+    let mut r = [Poly16::default(); 22];
+    for p in &mut r {
+        gaussian::sample_s1(&mut p.poly, ctx);
     }
-    for i in 0usize..7 {
-        pub_0.t0[i] = rqhat::inner_product_b0(&pp.B0[i], &r_ntt, i);
-    }
-    for i in 0usize..6 {
-        pub_0.t[i] = rqhat::inner_product_nomodqhat_b(&pp.b[i], &r_ntt, i);
-        for j in 0usize..32 {
-            pub_0
-                .t[i as usize]
-                .poly[j
-                .wrapping_mul(
-                    (128 as ::core::ffi::c_int / 32 as ::core::ffi::c_int) as usize,
-                ) as usize] = (pub_0
-                .t[i as usize]
-                .poly[j
-                .wrapping_mul(
-                    (128 as ::core::ffi::c_int / 32 as ::core::ffi::c_int) as usize,
-                ) as usize] as u64)
-                .wrapping_add(
-                    rqhat::modqhat_plantard_convert(
-                        con_add(
-                            m[32 * i + j] as u64,
-                            QHAT,
-                        ),
-                    ),
-                ) as i64;
+    let r_ntt = r.each_ref().map(short_ntt);
+    let t0 = pp.apply_b0(&r_ntt);
+
+    // Add each witness scalar to the constant coordinate of its quartic.
+    // The widest sampler has |s| < 10 * 1_227_652 < QHAT, since its
+    // base draw is at most nine. One conditional addition therefore
+    // suffices to lift s before converting it to the mask's Plantard scale.
+    let mut t = pp.apply_b(&r_ntt);
+    for (row, block) in t.iter_mut().zip(witness.chunks_exact(32)) {
+        for (slot, &s) in row.poly.iter_mut().step_by(4).zip(block) {
+            *slot = reduce_coeff(*slot as u64 + convert(canonical(s))) as i64;
         }
-        rqhat::reduce(&mut pub_0.t[i]);
+    }
+
+    // Only the seven top rows admit a correction by hints. The six witness
+    // rows enter the linear and cubic equations exactly. Split t0 here so
+    // the outer challenge already binds the value the decoder will recover.
+    #[cfg(feature = "hazmat")]
+    let (t0, low) = if compact {
+        let mut high = t0;
+        let low = crate::hazmat::split_commitment(&mut high);
+        (high, Some(low))
+    } else {
+        (t0, None)
+    };
+    (
+        PublicCommitment { t0, t },
+        SecretCommitment {
+            r,
+            r_ntt,
+            #[cfg(feature = "hazmat")]
+            low,
+        },
+    )
+}
+
+/// One weighted equation, with slot weights `phi = 32*L^T*gamma` and
+/// right-hand side `rhs = (f, 0)^T*gamma`, both in Plantard form.
+struct LinearForm {
+    phi: [u64; 192],
+    rhs: u64,
+}
+
+impl Relation<'_> {
+    /// For gamma = (a, b), the weighted sum of both equations is
+    /// `a^T*u + (Rot(c)^T*a + b)^T*m - (G^T*b)^T*d = a^T*f`.
+    /// Build these three weight vectors directly, avoiding a 64 x 192 matrix.
+    fn combine(&self, gamma: &[i64]) -> LinearForm {
+        debug_assert_eq!(gamma.len(), EQUATIONS);
+        let (a, b) = gamma.split_at(32);
+        let mut phi = [0; 192];
+        let mut rhs = 0;
+
+        // Treat each challenge as a Plantard residue. Multiplication
+        // by an ordinary matrix entry removes that scale. The identity
+        // blocks contribute a to the u weights and b to the m weights.
+        for i in 0..32 {
+            let (ai, bi) = (a[i] as u64, b[i] as u64);
+            phi[i] = product(1, ai);
+            phi[32 + i] += product(1, bi);
+            rhs += product(canonical(self.f.poly[i]), ai);
+
+            // Row i of Rot(c) gives coefficient i of the product c*m.
+            // For j > i the term wraps around X^32 = -1, reversing
+            // its sign. Accumulate into column j to apply the transpose.
+            for (j, weight) in phi[32..64].iter_mut().enumerate() {
+                let x = if j <= i {
+                    self.c.poly[i - j]
+                } else {
+                    -self.c.poly[32 + i - j]
+                };
+                *weight += product(canonical(x), ai);
+            }
+
+            // Row i of G uses only the four digits of m[i]. Each digit
+            // therefore receives just one weight, multiplied by -b[i].
+            for (j, g) in crate::rounding::GADGET.into_iter().enumerate() {
+                phi[64 + 4 * i + j] = product(canonical(-g), bi);
+            }
+        }
+
+        // Each sum is below 33*q, which fits the 32-bit reduction bound.
+        // Put Y = X^4. Averaging the 32 slot constants cancels Y^1 through
+        // Y^31 at the roots of Y^32 + 1, leaving the constant coefficient.
+        // Scale the weights by 32 to turn this average into a sum. The
+        // offset occurs in every slot, so it already has the right scale.
+        LinearForm {
+            phi: phi.map(|x| convert(32 * reduce_coeff(x))),
+            rhs: convert(reduce_coeff(rhs)),
+        }
     }
 }
-/// Requires AVX2 and FMA.
+
+impl LinearForm {
+    /// Mask the weighted residual with `g`, whose constant coefficient is zero.
+    /// In coefficient order `h[0] = a^T*(u + Rot(c)*m - f) + b^T*(m - G*d)`.
+    #[cfg(any(target_arch = "x86", target_arch = "x86_64", target_arch = "aarch64"))]
+    fn mask(&self, mut g: Poly, witness: &[i64; 192]) -> Poly {
+        // Each slot receives one scalar product per block. The other three
+        // coordinates already contain the mask and receive no witness term.
+        for (j, slot) in g.poly.iter_mut().step_by(4).enumerate() {
+            let mut sum = *slot as u64 + QHAT - self.rhs;
+            for i in (j..192).step_by(32) {
+                sum += product(self.phi[i], convert(canonical(witness[i])));
+            }
+            *slot = reduce_coeff(sum) as i64;
+        }
+        g
+    }
+
+    /// Add the weighted sum of six ring elements to `acc`. A scalar acts
+    /// on all four coordinates of its quartic factor, so coefficient `j`
+    /// uses weight `j / 4` within each block.
+    fn add_to(&self, mut acc: Poly, values: &[Poly; 6]) -> Poly {
+        for (weights, value) in self.phi.chunks_exact(32).zip(values) {
+            for (j, (dst, &x)) in acc.poly.iter_mut().zip(&value.poly).enumerate() {
+                *dst += product(weights[j / 4], x as u64) as i64;
+            }
+        }
+        rqhat::reduce(&mut acc);
+        acc
+    }
+}
+
+/// Produce one opening. A failed compact bound or hint check requires a
+/// fresh commitment, so the caller restarts the outer proof on `false`.
 #[cfg(any(target_arch = "x86", target_arch = "x86_64", target_arch = "aarch64"))]
 #[cfg_attr(
     any(target_arch = "x86", target_arch = "x86_64"),
     target_feature(enable = "avx2,fma")
 )]
-pub fn prove(
+pub(crate) fn prove(
     out: &mut Proof,
     pp: &PublicParams,
-    prove_mp: fn(mp::Proof<'_>, mp::ProverInput<'_>),
-    ulp: &Ulp<'_>,
-    com_sec: &SecretCommitment,
-    m: &[i64; 192],
-    m_alpha1: usize,
-    m_alpha2: usize,
+    relation: &Relation<'_>,
+    sec: &SecretCommitment,
+    witness: &[i64; 192],
     ctx: &mut Aes256Ctr,
     transcript: &InnerTranscript,
-    #[cfg(feature = "hazmat")] low: Option<&[rqhat::Poly; 7]>,
 ) -> bool {
-    assert!(!ulp.A.is_empty() && ulp.A.len() == ulp.u.len());
-    assert!(m_alpha1 <= m_alpha2 && m_alpha2 <= out.alpha.len());
-    let mut g: rqhat::Poly = rqhat::Poly { poly: [0; 128] };
-    let mut r_ntt: [rqhat::Poly; 22] = [rqhat::Poly { poly: [0; 128] }; 22];
-    let mut y: [rqhat::Poly16; 22] = [rqhat::Poly16 { poly: [0; 128] }; 22];
-    let mut y_ntt: [rqhat::Poly; 22] = [rqhat::Poly { poly: [0; 128] }; 22];
-    let mut b_y: [rqhat::Poly; 6] = [rqhat::Poly { poly: [0; 128] }; 6];
-    let mut l_phi: [i64; 192] = [0; 192];
-    g.poly[0 as ::core::ffi::c_int as usize] = 0 as i64;
-    sampler::rqhat(&mut g.poly[1..], ctx);
+    // Commit to a random g with zero constant coefficient. This leaves
+    // exactly the coefficient used to check the linear relation unmasked.
+    let mut g = Poly::default();
+    sampler::coefficients(&mut g.poly[1..], ctx);
     rqhat::ntt(&mut g);
-    for i in 0usize..22 {
-        for j in 0usize..128 {
-            r_ntt[i as usize].poly[j as usize] = con_add(
-                com_sec.r[i as usize].poly[j as usize] as u64,
-                QHAT,
-            ) as i64;
-        }
-        rqhat::ntt(&mut r_ntt[i]);
-    }
-    out.tN[0] = rqhat::inner_product_nomodqhat_b(&pp.b[6], &r_ntt, 6);
-    out.tN[0] = rqhat::add(&out.tN[0], &g);
+    out.t_n[0] = rqhat::add(&pp.row(6, &sec.r_ntt), &g);
+
+    // Compact omits the seven identity coordinates of z, so their masks
+    // are zero. In both profiles w = B0*y and by = B*y.
     let start = match transcript {
         InnerTranscript::Reference => 0,
         #[cfg(feature = "hazmat")]
         InnerTranscript::Compact(_) => 7,
     };
-    for i in start..22 {
-        gaussian::sample_s2(&mut y[i].poly, ctx);
-        for j in 0usize..128 {
-            y_ntt[i as usize].poly[j as usize] = con_add(
-                y[i as usize].poly[j as usize] as u64,
-                QHAT,
-            ) as i64;
-        }
-        rqhat::ntt(&mut y_ntt[i]);
+    let mut y = [Poly16::default(); 22];
+    for p in &mut y[start..] {
+        gaussian::sample_s2(&mut p.poly, ctx);
     }
-    for i in 0usize..7 {
-        out.w[i] = rqhat::inner_product_b0(&pp.B0[i], &y_ntt, i);
-    }
-    for i in 0usize..6 {
-        b_y[i] = rqhat::inner_product_b(&pp.b[i], &y_ntt, i);
-    }
-    out.gamma.resize(ulp.A.len(), 0);
-    let alpha = &mut out.alpha[..m_alpha2 - m_alpha1];
+    let y_ntt = y.each_ref().map(short_ntt);
+    out.w = pp.apply_b0(&y_ntt);
+    let by = pp.apply_b(&y_ntt);
+
+    // First challenge. The reference consumes private stream bytes in
+    // alpha, gamma order. Compact binds both to the same first-round hash.
+    out.gamma.resize(EQUATIONS, 0);
     let round = match transcript {
         InnerTranscript::Reference => {
-            sampler::rqhat_1d(alpha, ctx);
-            sampler::rqhat(&mut out.gamma, ctx);
+            sampler::polys(&mut out.alpha, ctx);
+            sampler::coefficients(&mut out.gamma, ctx);
             InnerTranscript::Reference
         }
         #[cfg(feature = "hazmat")]
         InnerTranscript::Compact(base) => {
             let high = out.w.map(crate::hazmat::high_mask);
-            InnerTranscript::Compact(crate::hazmat::first_round(
-                base, &out.tN[0], &high, alpha, &mut out.gamma,
-            ))
+            let first = crate::hazmat::first_round(base, &out.t_n[0], &high);
+            out.alpha = first.alpha;
+            out.gamma.copy_from_slice(&first.gamma);
+            InnerTranscript::Compact(first.seed)
         }
     };
-    let mp_prove_in = mp::ProverInput {
-        m,
-        m_alpha1,
-        m_alpha2,
-        b: &pp.b,
-        r_ntt: &r_ntt,
-        y_ntt: &y_ntt,
-        b_y: &b_y,
-    };
-    let mp_prove = mp::Proof {
-        tN: out.tN.last_chunk_mut().unwrap(),
-        alpha: &out.alpha,
-        v: &mut out.v,
-    };
-    prove_mp(mp_prove, mp_prove_in);
-    for i in 0usize..192 {
-        l_phi[i as usize] = rqhat::modqhat_plantard(
-            con_add(
-                ulp.A[0][i as usize]
-                    as u64,
-                QHAT,
-            ),
-            out.gamma[0] as u64,
-        ) as i64;
-        for j in 1..ulp.A.len() {
-            l_phi[i as usize] = rqhat::reduce_coeff(
-                (l_phi[i as usize] as u64)
-                    .wrapping_add(
-                        rqhat::modqhat_plantard(
-                            con_add(
-                                ulp.A[j][i as usize] as u64,
-                                QHAT,
-                            ),
-                            out.gamma[j] as u64,
-                        ),
-                    ),
-            ) as i64;
-        }
-        l_phi[i as usize] = rqhat::modqhat_plantard_convert(
-            (32 as i64 * l_phi[i as usize]) as u64,
-        ) as i64;
-    }
-    for i in 0usize..128 {
-        out.h.poly[i as usize] = g.poly[i as usize];
-    }
-    let mut u_gamma = rqhat::modqhat_plantard(
-        con_add(
-            ulp.u[0] as u64,
-            QHAT,
-        ),
-        out.gamma[0] as u64,
-    ) as i64;
-    for i in 1..ulp.A.len() {
-        u_gamma = rqhat::reduce_coeff(
-            (u_gamma as u64)
-                .wrapping_add(
-                    rqhat::modqhat_plantard(
-                        con_add(ulp.u[i] as u64, QHAT),
-                        out.gamma[i] as u64,
-                    ),
-                ),
-        ) as i64;
-    }
-    let u_gamma = rqhat::modqhat_plantard_convert(u_gamma as u64) as i64;
-    for i in 0usize..32 {
-        let mut x: i64 = rqhat::modqhat_plantard(
-            l_phi[i as usize] as u64,
-            rqhat::modqhat_plantard_convert(
-                con_add(m[i] as u64, QHAT),
-            ),
-        ) as i64;
-        for j in 1usize..6 {
-            x = (x as u64)
-                .wrapping_add(
-                    rqhat::modqhat_plantard(
-                        l_phi[j.wrapping_mul(32 as usize).wrapping_add(i) as usize]
-                            as u64,
-                        rqhat::modqhat_plantard_convert(
-                            con_add(
-                                m[32 * j + i] as u64,
-                                QHAT,
-                            ),
-                        ),
-                    ),
-                ) as i64;
-        }
-        out
-            .h
-            .poly[i
-            .wrapping_mul(
-                (128 as ::core::ffi::c_int / 32 as ::core::ffi::c_int) as usize,
-            ) as usize] = rqhat::reduce_coeff(
-            ((out
-                .h
-                .poly[i
-                .wrapping_mul(
-                    (128 as ::core::ffi::c_int / 32 as ::core::ffi::c_int) as usize,
-                ) as usize] + x) as u64)
-                .wrapping_add(QHAT)
-                .wrapping_sub(u_gamma as u64),
-        ) as i64;
-    }
-    out.v_prime = rqhat::inner_product_nomodqhat_b(&pp.b[6], &y_ntt, 6);
-    for i in 0usize..6 {
-        for j in 0usize..32 {
-            for k in 0usize..4 {
-                out
-                    .v_prime
-                    .poly[j
-                    .wrapping_mul(
-                        (128 as ::core::ffi::c_int / 32 as ::core::ffi::c_int) as usize,
-                    )
-                    .wrapping_add(k) as usize] = (out
-                    .v_prime
-                    .poly[j
-                    .wrapping_mul(
-                        (128 as ::core::ffi::c_int / 32 as ::core::ffi::c_int) as usize,
-                    )
-                    .wrapping_add(k) as usize] as u64)
-                    .wrapping_add(
-                        rqhat::modqhat_plantard(
-                            l_phi[i.wrapping_mul(32 as usize).wrapping_add(j) as usize]
-                                as u64,
-                            b_y[i as usize]
-                                .poly[j
-                                .wrapping_mul(
-                                    (128 as ::core::ffi::c_int / 32 as ::core::ffi::c_int)
-                                        as usize,
-                                )
-                                .wrapping_add(k) as usize] as u64,
-                        ),
-                    ) as i64;
-            }
-        }
-    }
-    rqhat::reduce(&mut out.v_prime);
-    match round {
-        InnerTranscript::Reference => sampler::c(&mut out.c, ctx),
+
+    // Open the cubic and linear relations with the same mask. Writing
+    // F(x) = B_6*x + phi*(B*x), the linear opening is v' = F(y).
+    membership::prove(out, pp, witness, &sec.r_ntt, &y_ntt, &by);
+    let form = relation.combine(&out.gamma);
+    out.h = form.mask(g, witness);
+    out.v_prime = form.add_to(pp.row(6, &y_ntt), &by);
+
+    // Both openings precede the second challenge. Respond in short
+    // coefficient form with z = y + c*r.
+    out.c = match round {
+        InnerTranscript::Reference => sampler::challenge(ctx),
         #[cfg(feature = "hazmat")]
         InnerTranscript::Compact(seed) => {
-            out.compact.seed = crate::hazmat::last_round(
-                &seed, &out.tN, &out.h, &out.v, &out.v_prime,
-            );
-            out.c = crate::hazmat::challenge(&out.compact.seed);
+            out.compact.seed =
+                crate::hazmat::last_round(&seed, &out.t_n, &out.h, &out.v, &out.v_prime);
+            crate::hazmat::challenge(&out.compact.seed)
         }
+    };
+    for ((z, mask), r) in out.z.iter_mut().zip(&y).zip(&sec.r) {
+        *z = rqhat::short_add(mask, &rqhat::short_mul(&out.c, r));
     }
-    for i in 0usize..22 {
-        rqhat::r_pspm(&mut out.z[i], &out.c, &com_sec.r[i]);
-        rqhat::r_add_assign(&mut out.z[i], &y[i]);
-    }
+
+    // In compact proofs the first seven polynomials contain c*r only.
+    // Use them to generate hints, then match the decoded opening, which
+    // stores only the other 15 polynomials.
     #[cfg(feature = "hazmat")]
-    if let InnerTranscript::Compact(_) = transcript {
+    if let Some(low) = &sec.low {
         if response_norm2(&out.z[7..]) >= crate::hazmat::RESPONSE_BOUND {
             return false;
         }
-        let Some(hints) = crate::hazmat::make_hints(out, low.expect("rounded commitment")) else {
+        let Some(hints) = crate::hazmat::make_hints(out, low) else {
             return false;
         };
         out.compact.hints = hints;
+        out.z[..7].fill(Poly16::default());
     }
     true
 }
+
+/// Strict squared Euclidean bound from `z_norm2_bound` in the [C verifier].
+///
+/// [C verifier]: https://gitlab.com/raykzhao/lav/-/blob/6d8a10c51cbedddbc315409a2308d48d874519cd/lanes/lanes.c#L226
 pub(crate) const Z_NORM2_BOUND: u64 = 403_616_040;
 
-fn response_norm2(z: &[rqhat::Poly16]) -> u64 {
+/// Even with all 22 x 128 coefficients at magnitude 2^15, the sum fits in u64.
+fn response_norm2(z: &[Poly16]) -> u64 {
     z.iter()
         .flat_map(|p| &p.poly)
         .map(|&x| i64::from(x).pow(2) as u64)
         .sum()
 }
 
-pub fn verify(
+/// Check the response length, open both relations, and check their transcript.
+pub(crate) fn verify(
     pp: &PublicParams,
-    ulp: &Ulp<'_>,
-    com_pub: &PublicCommitment,
-    pi: &Proof,
-    m_alpha1: usize,
-    m_alpha2: usize,
+    relation: &Relation<'_>,
+    commitment: &PublicCommitment,
+    proof: &Proof,
     transcript: &InnerTranscript,
-) -> ::core::ffi::c_int {
-    if ulp.A.is_empty()
-        || (matches!(transcript, InnerTranscript::Reference) && pi.gamma.len() != ulp.A.len())
-        || ulp.u.len() != ulp.A.len()
-        || m_alpha1 > m_alpha2
-        || m_alpha2 > pi.alpha.len()
-    {
-        return 0;
-    }
-    let mut c_ntt: rqhat::Poly = rqhat::Poly { poly: [0; 128] };
-    let mut h_intt: rqhat::Poly = rqhat::Poly { poly: [0; 128] };
-    let mut l_phi: [i64; 192] = [0; 192];
-    let mut tau: rqhat::Poly = rqhat::Poly { poly: [0; 128] };
-    let mut v_prime_rhs: rqhat::Poly = rqhat::Poly { poly: [0; 128] };
-    let mut z_ntt: [rqhat::Poly; 22] = [rqhat::Poly { poly: [0; 128] }; 22];
-    let mut b_z: [rqhat::Poly; 6] = [rqhat::Poly { poly: [0; 128] }; 6];
-    let bound = match transcript {
-        InnerTranscript::Reference => Z_NORM2_BOUND,
-        #[cfg(feature = "hazmat")]
-        InnerTranscript::Compact(_) => crate::hazmat::RESPONSE_BOUND,
-    };
-    if response_norm2(&pi.z) >= bound {
-        return 0 as ::core::ffi::c_int;
-    }
-    for i in 0usize..22 {
-        for j in 0usize..128 {
-            z_ntt[i as usize].poly[j as usize] = con_add(
-                pi.z[i as usize].poly[j as usize] as u64,
-                QHAT,
-            ) as i64;
+) -> bool {
+    // Compact carries a seed in place of c and transmits 15 coordinates.
+    // Its decoder supplies zeros for the seven omitted polynomials.
+    let (bound, challenge) = match transcript {
+        InnerTranscript::Reference => {
+            if proof.gamma.len() != EQUATIONS {
+                return false;
+            }
+            (Z_NORM2_BOUND, proof.c)
         }
-        rqhat::ntt(&mut z_ntt[i]);
-    }
-    let c = match transcript {
-        InnerTranscript::Reference => pi.c,
         #[cfg(feature = "hazmat")]
-        InnerTranscript::Compact(_) => crate::hazmat::challenge(&pi.compact.seed),
+        InnerTranscript::Compact(_) => (
+            crate::hazmat::RESPONSE_BOUND,
+            crate::hazmat::challenge(&proof.compact.seed),
+        ),
     };
-    for i in 0usize..128 {
-        c_ntt.poly[i as usize] = con_add(
-            c.poly[i as usize] as u64,
-            QHAT,
-        ) as i64;
+    if response_norm2(&proof.z) >= bound {
+        return false;
     }
-    rqhat::ntt(&mut c_ntt);
+    let z = proof.z.each_ref().map(short_ntt);
+    let c = short_ntt(&challenge);
+
+    // Check w directly in the reference proof. Compact reconstructs its
+    // high parts with hints and derives alpha and gamma from them.
     #[cfg(feature = "hazmat")]
-    let (mut recovered_alpha, mut recovered_gamma);
+    let first;
     let (alpha, gamma, round) = match transcript {
         InnerTranscript::Reference => {
-            for i in 0..7 {
-                let b0_z = rqhat::inner_product_b0(&pp.B0[i], &z_ntt, i);
-                let ct = rqhat::mul(&c_ntt, &com_pub.t0[i]);
-                if b0_z.poly != rqhat::add(&pi.w[i], &ct).poly {
-                    return 0;
-                }
+            if pp.open_mask(&commitment.t0, &z, &c) != proof.w {
+                return false;
             }
-            (&pi.alpha, &pi.gamma, InnerTranscript::Reference)
+            (
+                &proof.alpha,
+                proof.gamma.as_slice(),
+                InnerTranscript::Reference,
+            )
         }
         #[cfg(feature = "hazmat")]
         InnerTranscript::Compact(base) => {
-            let high = crate::hazmat::recover_mask(
-                pp, &com_pub.t0, &z_ntt, &c_ntt, &pi.compact.hints,
-            );
-            recovered_alpha = [rqhat::Poly::default(); 6];
-            recovered_gamma = alloc::vec![0; ulp.A.len()];
-            let seed = crate::hazmat::first_round(
-                base, &pi.tN[0], &high, &mut recovered_alpha[..m_alpha2 - m_alpha1],
-                &mut recovered_gamma,
-            );
-            (&recovered_alpha, &recovered_gamma, InnerTranscript::Compact(seed))
+            let high =
+                crate::hazmat::recover_mask(pp, &commitment.t0, &z, &c, &proof.compact.hints);
+            first = crate::hazmat::first_round(base, &proof.t_n[0], &high);
+            (
+                &first.alpha,
+                first.gamma.as_slice(),
+                InnerTranscript::Compact(first.seed),
+            )
         }
     };
-    for i in 0usize..6 {
-        b_z[i] = rqhat::inner_product_b(&pp.b[i], &z_ntt, i);
+
+    // Open the cubic and check that the weighted linear residual vanishes.
+    // Its constant coefficient must be read after undoing the NTT.
+    let bz = pp.apply_b(&z);
+    let v = membership::open(proof, pp, commitment, &c, &z, &bz, alpha);
+    if matches!(transcript, InnerTranscript::Reference) && v != proof.v {
+        return false;
     }
-    let mp_ver = mp::VerifierInput {
-        t: &com_pub.t,
-        tN: pi.tN.last_chunk().unwrap(),
-        alpha,
-        m_alpha1,
-        m_alpha2,
-        c_ntt: &c_ntt,
-        z_ntt: &z_ntt,
-        b: &pp.b,
-        b_z: &b_z,
-    };
-    let v = mp::open(&mp_ver);
-    if matches!(transcript, InnerTranscript::Reference) && v.poly != pi.v.poly {
-        return 0 as ::core::ffi::c_int;
+    let mut h = proof.h;
+    rqhat::intt(&mut h);
+    if h.poly[0] != 0 {
+        return false;
     }
-    for i in 0usize..128 {
-        h_intt.poly[i as usize] = pi.h.poly[i as usize];
+
+    // Form tau = phi*t - rhs. Since t = B*r + s and h = g + phi*s - rhs,
+    // tau + t_n[0] - h equals F(r) = B_6*r + phi*(B*r).
+    let form = relation.combine(gamma);
+    let mut offset = Poly::default();
+    for slot in offset.poly.iter_mut().step_by(4) {
+        *slot = (QHAT - form.rhs) as i64;
     }
-    rqhat::intt(&mut h_intt);
-    if h_intt.poly[0 as ::core::ffi::c_int as usize] != 0 {
-        return 0 as ::core::ffi::c_int;
-    }
-    for i in 0usize..192 {
-        l_phi[i as usize] = rqhat::modqhat_plantard(
-            con_add(
-                ulp.A[0][i as usize]
-                    as u64,
-                QHAT,
-            ),
-            gamma[0] as u64,
-        ) as i64;
-        for j in 1..ulp.A.len() {
-            l_phi[i as usize] = rqhat::reduce_coeff(
-                (l_phi[i as usize] as u64)
-                    .wrapping_add(
-                        rqhat::modqhat_plantard(
-                            con_add(
-                                ulp.A[j][i as usize] as u64,
-                                QHAT,
-                            ),
-                            gamma[j] as u64,
-                        ),
-                    ),
-            ) as i64;
-        }
-        l_phi[i as usize] = rqhat::modqhat_plantard_convert(
-            (32 as i64 * l_phi[i as usize]) as u64,
-        ) as i64;
-    }
-    let mut u_gamma = rqhat::modqhat_plantard(
-        con_add(
-            ulp.u[0] as u64,
-            QHAT,
-        ),
-        gamma[0] as u64,
-    ) as i64;
-    for i in 1..ulp.A.len() {
-        u_gamma = rqhat::reduce_coeff(
-            (u_gamma as u64)
-                .wrapping_add(
-                    rqhat::modqhat_plantard(
-                        con_add(ulp.u[i] as u64, QHAT),
-                        gamma[i] as u64,
-                    ),
-                ),
-        ) as i64;
-    }
-    let u_gamma = rqhat::modqhat_plantard_convert(u_gamma as u64) as i64;
-    for i in 0usize..128 {
-        tau.poly[i as usize] = 0 as i64;
-    }
-    for i in 0usize..32 {
-        tau
-            .poly[i
-            .wrapping_mul(
-                (128 as ::core::ffi::c_int / 32 as ::core::ffi::c_int) as usize,
-            ) as usize] = QHAT.wrapping_sub(u_gamma as u64) as i64;
-    }
-    for i in 0usize..6 {
-        for j in 0usize..32 {
-            for k in 0usize..4 {
-                tau
-                    .poly[j
-                    .wrapping_mul(
-                        (128 as ::core::ffi::c_int / 32 as ::core::ffi::c_int) as usize,
-                    )
-                    .wrapping_add(k) as usize] = (tau
-                    .poly[j
-                    .wrapping_mul(
-                        (128 as ::core::ffi::c_int / 32 as ::core::ffi::c_int) as usize,
-                    )
-                    .wrapping_add(k) as usize] as u64)
-                    .wrapping_add(
-                        rqhat::modqhat_plantard(
-                            l_phi[i.wrapping_mul(32 as usize).wrapping_add(j) as usize]
-                                as u64,
-                            com_pub
-                                .t[i as usize]
-                                .poly[j
-                                .wrapping_mul(
-                                    (128 as ::core::ffi::c_int / 32 as ::core::ffi::c_int)
-                                        as usize,
-                                )
-                                .wrapping_add(k) as usize] as u64,
-                        ),
-                    ) as i64;
-            }
-        }
-    }
-    let mut v_prime_lhs = rqhat::inner_product_nomodqhat_b(&pp.b[6], &z_ntt, 6);
-    for i in 0usize..6 {
-        for j in 0usize..32 {
-            for k in 0usize..4 {
-                v_prime_lhs
-                    .poly[j
-                    .wrapping_mul(
-                        (128 as ::core::ffi::c_int / 32 as ::core::ffi::c_int) as usize,
-                    )
-                    .wrapping_add(k) as usize] = (v_prime_lhs
-                    .poly[j
-                    .wrapping_mul(
-                        (128 as ::core::ffi::c_int / 32 as ::core::ffi::c_int) as usize,
-                    )
-                    .wrapping_add(k) as usize] as u64)
-                    .wrapping_add(
-                        rqhat::modqhat_plantard(
-                            l_phi[i.wrapping_mul(32 as usize).wrapping_add(j) as usize]
-                                as u64,
-                            b_z[i as usize]
-                                .poly[j
-                                .wrapping_mul(
-                                    (128 as ::core::ffi::c_int / 32 as ::core::ffi::c_int)
-                                        as usize,
-                                )
-                                .wrapping_add(k) as usize] as u64,
-                        ),
-                    ) as i64;
-            }
-        }
-    }
-    rqhat::reduce(&mut v_prime_lhs);
-    for i in 0usize..128 {
-        v_prime_rhs.poly[i as usize] = rqhat::reduce_coeff(
-            ((tau.poly[i as usize]
-                + pi.tN[0 as ::core::ffi::c_int as usize].poly[i as usize])
-                as u64)
-                .wrapping_add(QHAT)
-                .wrapping_sub(pi.h.poly[i as usize] as u64),
-        ) as i64;
-    }
-    v_prime_rhs = rqhat::mul(&c_ntt, &v_prime_rhs);
+    let tau = form.add_to(offset, &commitment.t);
+    let fr = rqhat::sub(&rqhat::add(&tau, &proof.t_n[0]), &proof.h);
+
+    // By linearity F(z) - c*F(r) = F(y) = v'. Compact authenticates both
+    // reconstructed openings by repeating the final transcript hash.
+    let fz = form.add_to(pp.row(6, &z), &bz);
+    let v_prime = rqhat::sub(&fz, &rqhat::mul(&c, &fr));
     match round {
-        InnerTranscript::Reference => {
-            i32::from(v_prime_lhs.poly == rqhat::add(&pi.v_prime, &v_prime_rhs).poly)
-        }
+        InnerTranscript::Reference => v_prime == proof.v_prime,
         #[cfg(feature = "hazmat")]
         InnerTranscript::Compact(seed) => {
-            let v_prime = rqhat::sub(&v_prime_lhs, &v_prime_rhs);
-            let expected = crate::hazmat::last_round(&seed, &pi.tN, &pi.h, &v, &v_prime);
-            i32::from(expected == pi.compact.seed)
+            crate::hazmat::last_round(&seed, &proof.t_n, &proof.h, &v, &v_prime)
+                == proof.compact.seed
         }
     }
 }
