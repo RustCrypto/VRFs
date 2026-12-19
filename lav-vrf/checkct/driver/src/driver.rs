@@ -29,6 +29,7 @@ fn ternary_reduction() {
     black_box(ternary_mod3(PrivateRng.next_u32() as u8));
 }
 
+#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 #[checkct]
 fn q0_decomposition() {
     let coeff = PrivateRng.next_u64() as i64;
@@ -55,6 +56,7 @@ fn crt_to_rounding() {
     black_box(lanes_plus_crt_to_rounding(&secret_crt()));
 }
 
+#[cfg(lav_checkct_ntt)]
 #[checkct]
 fn ntt() {
     let mut a = secret_rq();
@@ -62,6 +64,7 @@ fn ntt() {
     black_box(&a);
 }
 
+#[cfg(lav_checkct_ntt)]
 #[checkct]
 fn inverse_ntt() {
     let mut a = secret_rq();
@@ -101,6 +104,7 @@ fn crt_mul_ntt() {
     black_box(lanes_plus_rq_crt_mul_ntt(&public, &secret_crt()));
 }
 
+#[cfg(lav_checkct_ntt)]
 #[checkct]
 fn rqhat_ntt() {
     let mut a = secret_rqhat();
@@ -108,6 +112,7 @@ fn rqhat_ntt() {
     black_box(&a);
 }
 
+#[cfg(lav_checkct_ntt)]
 #[checkct]
 fn rqhat_inverse_ntt() {
     let mut a = secret_rqhat();

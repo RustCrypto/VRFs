@@ -1,7 +1,9 @@
 # Constant-time checks for LaV
 
-Run [ctverify](https://github.com/RustCrypto/ctverify) with BINSEC from the
-repository root.
+CI runs [ctverify](https://github.com/RustCrypto/ctverify) with BINSEC and
+Wasmcop in separate jobs. Run these commands from the repository root.
+
+## BINSEC
 
 ```sh
 cargo ctverify run --dir lav-vrf --timeout 120 --checks control-flow,memory-access,dividend,divisor
@@ -24,3 +26,16 @@ the ternary key sampler retries on 255 and when the S2 sampler rejects a
 CDT and Bernoulli probes on both architectures because it cannot interpret
 some instructions. The diagnostic run therefore exits with a failure.
 The CI run treats any unknown result as a failure.
+
+## Wasmcop
+
+```sh
+CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS="--cfg lav_checkct" \
+    cargo ctverify wasmcop --dir lav-vrf
+```
+
+Wasmcop samples eight entry points with Cranelift and Singlepass, covering
+ternary reduction, CRT conversions, multiplication, and the response norm.
+Set `LAV_CHECKCT_DIAGNOSTICS=1` to include the four standalone forward and
+inverse NTT checks. Q0 decomposition and the sampler diagnostics require
+the native prover.
