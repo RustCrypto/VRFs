@@ -29,10 +29,18 @@ concurrency:
 jobs:
   ctverify:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        backend: [binsec, wasmcop]
     steps:
       - uses: actions/checkout@v7
       - uses: RustCrypto/ctverify@master
+        env:
+          # Wasmcop builds from the crate root, outside checkct/.cargo.
+          CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS: --cfg lav_checkct
         with:
+          backend: ${{ matrix.backend }}
           directory: lav-vrf
 
   # Cross-build both macOS targets on Linux.
