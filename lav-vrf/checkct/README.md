@@ -1,10 +1,10 @@
 # Constant-time checks for LaV
 
-Run the following command from the repository root with BINSEC 0.11.3 and the
-RustCrypto fork of `cargo-checkct` installed. CI pins the fork in the LaV workflow.
+Run [ctverify](https://github.com/RustCrypto/ctverify) with BINSEC from the
+repository root.
 
 ```sh
-cargo checkct run --dir lav-vrf --timeout 120 --checks control-flow,memory-access,dividend,divisor
+cargo ctverify run --dir lav-vrf --timeout 120 --checks control-flow,memory-access,dividend,divisor
 ```
 
 CI checks 13 entry points on each of x86-64 and AArch64 Linux. Both targets
