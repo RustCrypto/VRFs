@@ -35,23 +35,11 @@
 //! ```
 
 #![cfg_attr(lav_checkct, no_std)]
-#![cfg_attr(
-    all(
-        lav_checkct,
-        any(
-            target_arch = "aarch64",
-            all(test, any(target_arch = "x86", target_arch = "x86_64"))
-        )
-    ),
-    feature(core_float_math)
-)]
 
 extern crate alloc;
 
 pub mod errors;
 
-#[cfg(any(target_arch = "x86", target_arch = "x86_64", target_arch = "aarch64"))]
-mod gaussian;
 mod lanes;
 mod lav;
 mod prg;

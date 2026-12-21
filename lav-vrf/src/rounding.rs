@@ -11,7 +11,9 @@
 
 use crate::lanes::{self, plus};
 #[cfg(any(target_arch = "x86", target_arch = "x86_64", target_arch = "aarch64"))]
-use crate::{gaussian, lanes::plus::rq::Poly, prg::Aes256Ctr};
+use crate::{lanes::plus::rq::Poly, prg::Aes256Ctr};
+#[cfg(any(target_arch = "x86", target_arch = "x86_64", target_arch = "aarch64"))]
+use module_lattice::gaussian::Sampler as GaussianSampler;
 
 /// The commitment to the rounding witness and the proof that opens it.
 #[derive(Clone, Default)]
@@ -119,7 +121,7 @@ impl Witness {
         any(target_arch = "x86", target_arch = "x86_64"),
         target_feature(enable = "avx2,fma,sse4.1")
     )]
-    pub fn new(remainder: &[i32; 32], rng: &mut Aes256Ctr) -> Self {
+    pub fn new(remainder: &[i32; 32], rng: &mut Aes256Ctr, gaussian: &GaussianSampler) -> Self {
         // The small CRT limb of <b, s> already contains r = x mod 61.
         // Center it for the short response and take the digits of that
         // same centered value using the unshifted index r.
@@ -135,7 +137,7 @@ impl Witness {
         // Draw u once per commitment. The inner rejection loop can then
         // resample y without changing the witness committed here.
         let mut u = Poly::default();
-        gaussian::sample_phieta_m(&mut u.poly, rng);
+        gaussian.sample_phieta_m(&mut u.poly, |bytes| rng.fill(bytes));
         coefficients[..32].copy_from_slice(&u.poly);
         Self { u, m, coefficients }
     }

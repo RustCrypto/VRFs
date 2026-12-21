@@ -1,7 +1,5 @@
 //! Entry points for the assembly-level tests of private LaV operations.
 
-#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
-pub use crate::gaussian::checkct::{bernoulli_phieta, cdt, s2_uniform_draws};
 pub use crate::lanes::plus::rq::{
     Crt as LanesPlusRqCrt, Poly as LanesPlusRq, crt_mul_ntt as lanes_plus_rq_crt_mul_ntt,
     crt_round as lanes_plus_crt_to_rounding, from_crt as lanes_plus_crt_to_rq,
@@ -10,6 +8,11 @@ pub use crate::lanes::plus::rq::{
 pub use crate::lanes::rqhat::{
     Poly as LanesRqhat, intt as lanes_rqhat_intt, mul as lanes_rqhat_mul, ntt as lanes_rqhat_ntt,
 };
+#[cfg(any(
+    target_arch = "x86_64",
+    all(target_arch = "aarch64", target_feature = "neon")
+))]
+pub use module_lattice::gaussian::checkct::{bernoulli_phieta, cdt, s2_uniform_draws};
 
 pub fn ternary_mod3(byte: u8) -> u16 {
     crate::lav::sampler::mod3(byte.into())
