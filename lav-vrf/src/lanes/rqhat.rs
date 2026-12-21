@@ -18,7 +18,7 @@ pub(super) const SCALE: i64 = ntt::scale::<QHAT>() as i64;
 
 // The five-bit reversal of 16 is 1, so the reference twiddle at index
 // 16 (applied to 1) recovers zeta itself. Check its order at compile time.
-const TRANSFORM: ntt::Transform<QHAT, true> = ntt::Transform::new(13_882_436);
+pub(super) const TRANSFORM: ntt::Transform<QHAT, true> = ntt::Transform::new(13_882_436);
 
 /// Canonical coefficients in ascending degree order, or 32 Plantard-scaled
 /// quartics after the NTT. The constant term of quartic j is at index 4*j.
@@ -75,11 +75,41 @@ pub(super) fn convert(x: u64) -> u64 {
 
 /// Compute the 32 quartic remainders in the reference order.
 pub fn ntt(a: &mut Poly) {
+    #[cfg(any(
+        all(
+            any(target_arch = "x86", target_arch = "x86_64"),
+            target_feature = "sse2"
+        ),
+        all(
+            target_arch = "aarch64",
+            target_endian = "little",
+            target_feature = "neon"
+        )
+    ))]
+    if ntt::simd::forward(&mut a.poly) {
+        return;
+    }
+
     TRANSFORM.forward(&mut a.poly);
 }
 
 /// Recombine the remainders and remove their Plantard scale.
 pub fn intt(a: &mut Poly) {
+    #[cfg(any(
+        all(
+            any(target_arch = "x86", target_arch = "x86_64"),
+            target_feature = "sse2"
+        ),
+        all(
+            target_arch = "aarch64",
+            target_endian = "little",
+            target_feature = "neon"
+        )
+    ))]
+    if ntt::simd::inverse(&mut a.poly) {
+        return;
+    }
+
     TRANSFORM.inverse(&mut a.poly);
 }
 
