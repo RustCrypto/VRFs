@@ -113,6 +113,18 @@ AArch64. Proof generation is available on x86, x86-64, and AArch64. On x86,
 portable Gaussian sampler that matches the AVX2 sampler bit for bit. On other
 architectures `prove_with_rng` returns `Err(UnsupportedCpu)`.
 
+The LANES transform modulo 67,112,897 uses `module-lattice`'s generic
+32-bit SIMD constant multiplication: Montgomery multiplication on AVX2 and
+rounded high multiplication on NEON. LaV supplies its own degree-128,
+five-stage schedule, quartic factors, and Plantard scaling. Canonical reduction
+at each stage preserves the reference coefficient order and exact values
+hashed by the transcript. The shared AVX2 operations are selected after runtime
+feature detection on x86 and x86-64. Little-endian AArch64 targets with NEON
+enabled use the shared NEON operations. Other configurations retain the scalar
+transform. The LANES+ modulus 2,281,701,377 exceeds the shared signed 32-bit
+modulus bound and retains its 64-bit Plantard arithmetic. Gaussian sampling
+remains local to `lav-vrf`.
+
 ## Minimum Supported Rust Version
 
 This crate requires Rust 1.87 or newer.
