@@ -3,10 +3,6 @@
 CI runs [ctverify](https://github.com/RustCrypto/ctverify) with BINSEC and
 Wasmcop in separate jobs. Run these commands from the repository root.
 
-The Gaussian probes forward to the shared `module-lattice` implementation.
-The native driver enables both `lav_checkct` and `module_lattice_checkct` so
-that the existing entry points continue to check the code used by the prover.
-
 ## BINSEC
 
 ```sh

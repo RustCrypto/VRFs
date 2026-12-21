@@ -34,9 +34,6 @@ use crypto_common::{
 use params::{Expanded, Lav128, ParameterSet, PublicParams};
 use shake::{Shake256, Update};
 
-#[cfg(any(target_arch = "x86", target_arch = "x86_64", target_arch = "aarch64"))]
-use module_lattice::gaussian::Sampler as GaussianSampler;
-
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 use x86::prove_with_rng;
 
@@ -107,9 +104,8 @@ impl<P: ParameterSet> ProvingKey<P> {
     /// Evaluate the VRF on `msg`, using fresh randomness for the proof.
     ///
     /// # Errors
-    /// Returns [`UnsupportedCpu`] before reading from `rng` unless this is
-    /// an AArch64 target with NEON enabled or an x86 CPU with AVX2, FMA,
-    /// and SSE4.1.
+    /// Returns [`UnsupportedCpu`] before reading from `rng` if this CPU is
+    /// neither AArch64 nor x86 with AVX2, FMA, and SSE4.1.
     pub fn prove_with_rng<R: CryptoRng + ?Sized>(
         &self,
         rng: &mut R,
@@ -240,12 +236,7 @@ fn accepted<P: ParameterSet>(w: &Array<rq::Poly, P::N>) -> bool {
     any(target_arch = "x86", target_arch = "x86_64"),
     target_feature(enable = "avx2,fma,sse4.1")
 )]
-fn eval<P: ParameterSet>(
-    sk: &ProvingKey<P>,
-    msg: &[u8],
-    seed: &[u8; 32],
-    gaussian: &GaussianSampler,
-) -> (Output<P>, Proof<P>) {
+fn eval<P: ParameterSet>(sk: &ProvingKey<P>, msg: &[u8], seed: &[u8; 32]) -> (Output<P>, Proof<P>) {
     // Algorithm 4, lines 13-14. Divide <b,s> by 61 once. Its quotient
     // is the deterministic output, and its small CRT limb is exactly
     // the remainder the prover needs for every attempt.
@@ -273,14 +264,9 @@ fn eval<P: ParameterSet>(
     let qt = vk.transformed();
     let mut proof = crate::rounding::Proof::default();
     loop {
-        if !relation.prove(
-            &mut proof,
-            &sk.s,
-            &product.poly_q0,
-            &mut rng,
-            gaussian,
-            |h, y| pp.commit_high(h, y),
-        ) {
+        if !relation.prove(&mut proof, &sk.s, &product.poly_q0, &mut rng, |h, y| {
+            pp.commit_high(h, y)
+        }) {
             continue;
         }
         let z = proof.pi.z.as_slice().try_into().expect("prover dimension");
