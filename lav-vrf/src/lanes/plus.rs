@@ -17,10 +17,12 @@ pub(crate) use transcript::Profile;
 pub(crate) use transcript::absorb_hat;
 
 #[cfg(any(target_arch = "x86", target_arch = "x86_64", target_arch = "aarch64"))]
-use crate::{gaussian, prg::Aes256Ctr};
+use crate::prg::Aes256Ctr;
 use crate::{lanes, rounding};
 use alloc::vec::Vec;
 use core::slice;
+#[cfg(any(target_arch = "x86", target_arch = "x86_64", target_arch = "aarch64"))]
+use module_lattice::gaussian::Sampler as GaussianSampler;
 use rq::{Crt, Poly};
 use shake::Shake256;
 
@@ -82,15 +84,17 @@ impl<'a> Relation<'a> {
         s: &[Poly],
         remainder: &[i32; 32],
         rng: &mut Aes256Ctr,
+        gaussian: &GaussianSampler,
         absorb_high: impl Fn(&mut Shake256, &[Crt]),
     ) -> bool {
         // Fix the witness before deriving c. Compact commits to the rounded
         // top rows and keeps their low bits private for hint generation.
-        let witness = rounding::Witness::new(remainder, rng);
+        let witness = rounding::Witness::new(remainder, rng, gaussian);
         let (commitment, opening) = lanes::commit(
             self.pp,
             &witness.coefficients,
             rng,
+            gaussian,
             #[cfg(feature = "hazmat")]
             matches!(self.profile, Profile::Compact(_)),
         );
@@ -109,7 +113,7 @@ impl<'a> Relation<'a> {
             // The same mask y contributes to both equations. Hash the
             // message mask w = <b, y> - u together with high(A*y).
             for (p, crt) in y.iter_mut().zip(&mut y_crt) {
-                gaussian::sample_phieta(&mut p.poly, rng);
+                gaussian.sample_phieta(&mut p.poly, |bytes| rng.fill(bytes));
                 *crt = rq::to_crt(p);
             }
             let w = rq::crt_sub(&rq::crt_dot(self.b, &y_crt), &u);
@@ -128,14 +132,16 @@ impl<'a> Relation<'a> {
 
             // The second coin is drawn only if z passed. This order also
             // determines which stream bytes feed the next attempt.
-            if reject(&pi.z, &cs, PHIETA_SIGMA_6, |x| gaussian::rej_phieta(x, rng)) {
+            if reject(&pi.z, &cs, PHIETA_SIGMA_6, |x| {
+                gaussian.rej_phieta(x, |bytes| rng.fill(bytes))
+            }) {
                 continue;
             }
             if reject(
                 slice::from_ref(&pi.f),
                 slice::from_ref(&cm),
                 PHIETA_M_SIGMA_6,
-                |x| gaussian::rej_phieta_m(x, rng),
+                |x| gaussian.rej_phieta_m(x, |bytes| rng.fill(bytes)),
             ) {
                 continue;
             }
@@ -151,6 +157,7 @@ impl<'a> Relation<'a> {
                 &opening,
                 &witness.coefficients,
                 rng,
+                gaussian,
                 &transcript,
             );
         }

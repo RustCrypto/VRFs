@@ -107,11 +107,20 @@ has not been established for the implemented transcript. [Paper, ยง2.1][paper] ย
 
 The [known-answer tests][kats] check key generation, proof generation, and
 proof verification against the C implementation on 32-bit x86, x86-64, and
-AArch64. Proof generation is available on x86, x86-64, and AArch64. On x86,
-`prove_with_rng` checks for AVX2, FMA, and SSE4.1 and returns
-`Err(UnsupportedCpu)` if a required feature is unavailable. AArch64 uses a
-portable Gaussian sampler that matches the AVX2 sampler bit for bit. On other
-architectures `prove_with_rng` returns `Err(UnsupportedCpu)`.
+AArch64. Proof generation requires AVX2, FMA, and SSE4.1 on x86 and x86-64,
+or an AArch64 target with NEON enabled. The Gaussian sampler and its CPU checks
+are shared through `module-lattice`. AArch64 uses scalar hardware floating-point
+operations that match the AVX2 sampler bit for bit. On unsupported CPUs or
+targets, `prove_with_rng` returns `Err(UnsupportedCpu)` before reading from the RNG.
+
+The LANES transform modulo 67,112,897 also uses `module-lattice`'s generic
+32-bit SIMD constant multiplication: Montgomery multiplication on AVX2 and
+rounded high multiplication on NEON. LaV supplies its own degree-128,
+five-stage schedule, quartic factors, and Plantard scaling. Canonical reduction
+at each stage preserves the reference coefficient order and exact values
+hashed by the transcript. AVX2 is detected at run time, and other targets use
+the scalar transform. The LANES+ modulus 2,281,701,377 exceeds the shared
+signed 32-bit modulus bound and retains its 64-bit Plantard arithmetic.
 
 ## Minimum Supported Rust Version
 

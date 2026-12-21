@@ -2,6 +2,10 @@
 members = ["driver"]
 resolver = "2"
 
+[patch.crates-io]
+# Use the same shared primitives as the parent workspace.
+module-lattice = { git = "https://github.com/RustCrypto/KEMs", rev = "fd2225058d7e39056f8efb28d664155eb7b05f0f" }
+
 [profile.release]
 debug = true
 panic = "abort"
