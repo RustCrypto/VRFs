@@ -23,11 +23,11 @@ pub(crate) mod sampler;
 #[cfg(test)]
 mod tests;
 
+#[cfg(any(target_arch = "x86", target_arch = "x86_64", target_arch = "aarch64"))]
+use crate::gaussian;
 use crate::prg::Aes256Ctr;
 use alloc::{boxed::Box, vec, vec::Vec};
 use core::array;
-#[cfg(any(target_arch = "x86", target_arch = "x86_64", target_arch = "aarch64"))]
-use module_lattice::gaussian::Sampler as GaussianSampler;
 use rqhat::{Poly, Poly16, canonical, convert, product, reduce_coeff, short_ntt};
 
 pub(crate) use rqhat::QHAT;
@@ -169,14 +169,13 @@ pub(crate) fn commit(
     pp: &PublicParams,
     witness: &[i64; 192],
     ctx: &mut Aes256Ctr,
-    gaussian: &GaussianSampler,
     #[cfg(feature = "hazmat")] compact: bool,
 ) -> (PublicCommitment, SecretCommitment) {
     // Share one Gaussian vector r between the top and witness rows. Its
     // short coefficients and its NTT form describe the same opening.
     let mut r = [Poly16::default(); 22];
     for p in &mut r {
-        gaussian.sample_s1(&mut p.poly, |bytes| ctx.fill(bytes));
+        gaussian::sample_s1(&mut p.poly, ctx);
     }
     let r_ntt = r.each_ref().map(short_ntt);
     let t0 = pp.apply_b0(&r_ntt);
@@ -309,7 +308,6 @@ impl LinearForm {
     any(target_arch = "x86", target_arch = "x86_64"),
     target_feature(enable = "avx2,fma")
 )]
-#[expect(clippy::too_many_arguments)]
 pub(crate) fn prove(
     out: &mut Proof,
     pp: &PublicParams,
@@ -317,7 +315,6 @@ pub(crate) fn prove(
     sec: &SecretCommitment,
     witness: &[i64; 192],
     ctx: &mut Aes256Ctr,
-    gaussian: &GaussianSampler,
     transcript: &InnerTranscript,
 ) -> bool {
     // Commit to a random g with zero constant coefficient. This leaves
@@ -336,7 +333,7 @@ pub(crate) fn prove(
     };
     let mut y = [Poly16::default(); 22];
     for p in &mut y[start..] {
-        gaussian.sample_s2(&mut p.poly, |bytes| ctx.fill(bytes));
+        gaussian::sample_s2(&mut p.poly, ctx);
     }
     let y_ntt = y.each_ref().map(short_ntt);
     out.w = pp.apply_b0(&y_ntt);

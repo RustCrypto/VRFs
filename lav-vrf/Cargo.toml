@@ -20,7 +20,7 @@ categories = ["algorithms", "cryptography"]
 aes = "0.9"
 crypto-common = { version = "0.2", features = ["rand_core"] }
 ctr = "0.10"
-module-lattice = { version = "0.2.7", features = ["gaussian"] }
+module-lattice = "0.2.6"
 shake = { version = "0.1", default-features = false }
 
 [target.'cfg(any(target_arch = "x86", target_arch = "x86_64"))'.dependencies]

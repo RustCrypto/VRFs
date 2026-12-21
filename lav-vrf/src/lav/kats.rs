@@ -185,7 +185,7 @@ fn can_evaluate() -> bool {
     }
     #[cfg(target_arch = "aarch64")]
     {
-        cfg!(target_feature = "neon")
+        true
     }
     #[cfg(not(any(target_arch = "x86", target_arch = "x86_64", target_arch = "aarch64")))]
     {

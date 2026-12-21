@@ -12,19 +12,6 @@
 
 use super::con_add;
 
-#[cfg(any(
-    all(
-        any(target_arch = "x86", target_arch = "x86_64"),
-        target_feature = "sse2"
-    ),
-    all(
-        target_arch = "aarch64",
-        target_endian = "little",
-        target_feature = "neon"
-    )
-))]
-pub(super) mod simd;
-
 /// Plantard arithmetic represents `x` by `x * R mod M`, where `R = -2^64`.
 /// The odd moduli in LaV never divide `2^64`.
 pub(super) const fn scale<const M: u64>() -> u64 {
@@ -53,7 +40,7 @@ const fn multiplier<const M: u64>(b: u64) -> u64 {
 ///
 /// [Plantard, Algorithm 8]: https://thomas-plantard.github.io/pdf/Plantard21.pdf
 #[inline]
-pub(super) const fn mul_const<const M: u64>(a: u64, b_pre: u64) -> u64 {
+pub(super) fn mul_const<const M: u64>(a: u64, b_pre: u64) -> u64 {
     // Write B = 2^32. Taking k = a*b/M mod B^2 makes k*M = a*b + c*B^2
     // for an integer c. Since k and a*b are in [0, B^2), 0 <= c < M.
     // Reducing the equality modulo M gives c = a*b/R mod M.
@@ -256,85 +243,5 @@ mod tests {
         outer[1] = scale::<{ rq::P }>() as i64;
         rq::rp_ntt(&mut outer);
         check::<{ rq::P }>(&outer, 216_937_880);
-    }
-
-    #[test]
-    fn lanes_transform_matches_scalar_at_boundaries() {
-        fn check(coefficients: [i64; 128]) {
-            let mut expected = coefficients;
-            rqhat::TRANSFORM.forward(&mut expected);
-            let mut actual = rqhat::Poly { poly: coefficients };
-            rqhat::ntt(&mut actual);
-            assert_eq!(actual.poly, expected, "forward transform");
-            assert!(actual.poly.iter().all(|&x| (0..QHAT as i64).contains(&x)));
-
-            // Check inverse inputs independently. A round trip alone could
-            // conceal the same wrong scale or permutation in both directions.
-            let mut expected = coefficients;
-            rqhat::TRANSFORM.inverse(&mut expected);
-            let mut actual = rqhat::Poly { poly: coefficients };
-            rqhat::intt(&mut actual);
-            assert_eq!(actual.poly, expected, "inverse transform");
-            assert!(actual.poly.iter().all(|&x| (0..QHAT as i64).contains(&x)));
-        }
-
-        // In particular, all q-1 inputs make an unreduced inverse sum
-        // exceed i32::MAX at the fifth stage: 32*(q-1) = 2,147,612,672.
-        let edges = [0, 1, QHAT as i64 / 2, QHAT as i64 - 2, QHAT as i64 - 1];
-        for value in edges {
-            check([value; 128]);
-        }
-        for offset in 0..edges.len() {
-            check(core::array::from_fn(|i| edges[(i + offset) % edges.len()]));
-        }
-
-        // Exercise each lane and every first/last-stage boundary with both
-        // signs of a unit residue, including the four-lane AVX2 tail.
-        for i in 0..128 {
-            for value in [1, QHAT as i64 - 1] {
-                let mut coefficients = [0; 128];
-                coefficients[i] = value;
-                check(coefficients);
-            }
-        }
-
-        // A fixed integer recurrence supplies mixed canonical residues
-        // independently of the sampler or either transform implementation.
-        let mut state = 0x9e37_79b9_7f4a_7c15u64;
-        for _ in 0..32 {
-            check(core::array::from_fn(|_| {
-                state ^= state << 13;
-                state ^= state >> 7;
-                state ^= state << 17;
-                (state % QHAT) as i64
-            }));
-        }
-    }
-
-    #[test]
-    fn lanes_monomials_match_quartic_remainders() {
-        // In the factor X^4 = w, X^e has coefficient w^(e/4) at degree
-        // e mod 4. Compute that definition directly for every monomial,
-        // without using the scalar transform's butterfly schedule.
-        let zeta = 13_882_436;
-        let step = zeta * zeta % QHAT;
-        for exponent in 0..128 {
-            let mut actual = rqhat::Poly::default();
-            actual.poly[exponent] = 1;
-            rqhat::ntt(&mut actual);
-
-            let mut expected = [0; 128];
-            let mut root = zeta;
-            for factor in 0u8..32 {
-                let mut value = scale::<QHAT>();
-                for _ in 0..exponent / 4 {
-                    value = value * root % QHAT;
-                }
-                let slot = usize::from(factor.reverse_bits() >> 3) * 4;
-                expected[slot + exponent % 4] = value as i64;
-                root = root * step % QHAT;
-            }
-            assert_eq!(actual.poly, expected, "monomial X^{exponent}");
-        }
     }
 }
